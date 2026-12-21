@@ -160,10 +160,17 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         XCTAssertTrue(importedCard.waitForExistence(timeout: 6), "新收录仓库应立即出现在『收藏』分桶")
         saveEvidenceScreenshot("09_favorites_isolated_buckets")
 
-        app.buttons["喜欢"].tap()
-        XCTAssertFalse(app.buttons["card_cover_apple/swift-nio"].exists, "未点红心的项目绝不能串桶泄漏进『喜欢』")
+        let likeBucketPill = app.buttons["seg_pill_喜欢"]
+        XCTAssertTrue(likeBucketPill.waitForExistence(timeout: 4))
+        likeBucketPill.tap()
 
-        app.buttons["收藏"].tap()
+        // 等待 0.26s 弹簧切换动画收束后校验『喜欢』分桶严格不含未点红心的新项目
+        let disappearedPredicate = NSPredicate(format: "exists == false")
+        let notInLikedExp = expectation(for: disappearedPredicate, evaluatedWith: importedCard, handler: nil)
+        wait(for: [notInLikedExp], timeout: 4.0)
+
+        let bookmarkBucketPill = app.buttons["seg_pill_收藏"]
+        bookmarkBucketPill.tap()
         XCTAssertTrue(importedCard.waitForExistence(timeout: 4))
 
         // 3. 强杀进程并冷重启（不带 --uitesting-reset），验证外部新项目在冷重启后 100% 持久存活！
@@ -175,8 +182,12 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         let favTabAfterReboot = relaunchedApp.buttons["tab_btn_收藏"]
         XCTAssertTrue(favTabAfterReboot.waitForExistence(timeout: 10))
         favTabAfterReboot.tap()
+        let relaunchedCard = relaunchedApp.buttons["card_cover_apple/swift-nio"]
+        if !relaunchedCard.waitForExistence(timeout: 4) {
+            relaunchedApp.swipeUp()
+        }
         XCTAssertTrue(
-            relaunchedApp.buttons["card_cover_apple/swift-nio"].waitForExistence(timeout: 6),
+            relaunchedCard.waitForExistence(timeout: 5),
             "强杀进程冷重启后，用户收录的项目必须在收藏夹 100% 持久保留"
         )
 

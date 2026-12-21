@@ -94,59 +94,89 @@ struct ProjectPosterArtworkView: View {
     @ViewBuilder
     private func mochiSunsetPoster(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
+            // Twilight sky to warm golden sunset horizon gradient
             LinearGradient(
                 colors: [
-                    Color(red: 0.16, green: 0.24, blue: 0.44),
-                    Color(red: 0.74, green: 0.39, blue: 0.27),
-                    Color(red: 0.97, green: 0.72, blue: 0.38),
-                    Color(red: 0.11, green: 0.13, blue: 0.20)
+                    Color(red: 0.14, green: 0.24, blue: 0.45),
+                    Color(red: 0.56, green: 0.34, blue: 0.36),
+                    Color(red: 0.96, green: 0.62, blue: 0.32),
+                    Color(red: 0.99, green: 0.82, blue: 0.48),
+                    Color(red: 0.14, green: 0.18, blue: 0.28)
                 ],
                 startPoint: .topTrailing,
                 endPoint: .bottomLeading
             )
 
-            // Warm glowing sunset clouds on left
-            Circle()
-                .fill(Color(red: 1.0, green: 0.84, blue: 0.52).opacity(0.62))
-                .frame(width: width * 0.68, height: width * 0.68)
-                .blur(radius: 14)
-                .offset(x: -width * 0.18, y: -height * 0.16)
-
-            Circle()
-                .fill(Color(red: 0.98, green: 0.54, blue: 0.31).opacity(0.55))
-                .frame(width: width * 0.55, height: width * 0.55)
-                .blur(radius: 10)
-                .offset(x: -width * 0.08, y: height * 0.02)
-
-            // Stylized illustrator character silhouette with studio headphones
+            // Layered glowing cumulus clouds on left horizon
             ZStack {
-                // Red jacket shoulder
-                RoundedRectangle(cornerRadius: 26)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(red: 0.74, green: 0.21, blue: 0.18), Color(red: 0.38, green: 0.10, blue: 0.12)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: width * 0.58, height: height * 0.38)
-                    .rotationEffect(.degrees(-8))
-                    .offset(x: width * 0.18, y: height * 0.30)
-
-                // Hair & profile silhouette
                 Circle()
-                    .fill(Color(red: 0.13, green: 0.14, blue: 0.21))
-                    .frame(width: width * 0.44, height: width * 0.44)
-                    .offset(x: width * 0.18, y: -height * 0.02)
-
-                // Cream studio headphone cup
+                    .fill(Color(red: 1.0, green: 0.91, blue: 0.68).opacity(0.85))
+                    .frame(width: width * 0.46, height: width * 0.46)
+                    .offset(x: -width * 0.28, y: -height * 0.16)
                 Circle()
-                    .fill(Color(red: 0.95, green: 0.86, blue: 0.74))
-                    .frame(width: width * 0.19, height: width * 0.19)
-                    .overlay(
-                        Circle().stroke(Color(red: 0.68, green: 0.34, blue: 0.24), lineWidth: 2.5)
+                    .fill(Color(red: 0.99, green: 0.75, blue: 0.44).opacity(0.82))
+                    .frame(width: width * 0.54, height: width * 0.54)
+                    .offset(x: -width * 0.18, y: -height * 0.02)
+                Circle()
+                    .fill(Color(red: 0.94, green: 0.50, blue: 0.30).opacity(0.75))
+                    .frame(width: width * 0.48, height: width * 0.48)
+                    .offset(x: -width * 0.25, y: height * 0.12)
+            }
+            .blur(radius: 6)
+
+            // Stylized anime illustrator side-profile with headphones & crimson hoodie connected cleanly to bottom
+            Canvas { ctx, size in
+                let w = size.width
+                let h = size.height
+
+                // Crimson hoodie / jacket torso anchored smoothly to bottom-right
+                var jacket = Path()
+                jacket.move(to: CGPoint(x: w * 0.24, y: h))
+                jacket.addQuadCurve(
+                    to: CGPoint(x: w * 0.56, y: h * 0.63),
+                    control: CGPoint(x: w * 0.32, y: h * 0.72)
+                )
+                jacket.addQuadCurve(
+                    to: CGPoint(x: w * 0.96, y: h * 0.72),
+                    control: CGPoint(x: w * 0.78, y: h * 0.62)
+                )
+                jacket.addLine(to: CGPoint(x: w, y: h))
+                jacket.closeSubpath()
+                ctx.fill(
+                    jacket,
+                    with: .linearGradient(
+                        Gradient(colors: [Color(red: 0.78, green: 0.23, blue: 0.19), Color(red: 0.32, green: 0.09, blue: 0.12)]),
+                        startPoint: CGPoint(x: w * 0.35, y: h * 0.65),
+                        endPoint: CGPoint(x: w * 0.9, y: h)
                     )
-                    .offset(x: width * 0.22, y: height * 0.02)
+                )
+
+                // Warm sunlit face & neck side-profile
+                let neckRect = CGRect(x: w * 0.53, y: h * 0.50, width: w * 0.13, height: h * 0.17)
+                ctx.fill(Path(roundedRect: neckRect, cornerRadius: 8), with: .color(Color(red: 0.93, green: 0.71, blue: 0.56)))
+
+                var face = Path()
+                face.addEllipse(in: CGRect(x: w * 0.43, y: h * 0.30, width: w * 0.28, height: h * 0.27))
+                ctx.fill(face, with: .color(Color(red: 0.97, green: 0.79, blue: 0.64)))
+
+                // Flowing dark-indigo anime hair crown & breeze strands
+                var hair = Path()
+                hair.addEllipse(in: CGRect(x: w * 0.42, y: h * 0.23, width: w * 0.42, height: h * 0.31))
+                hair.addEllipse(in: CGRect(x: w * 0.55, y: h * 0.28, width: w * 0.33, height: h * 0.28))
+                ctx.fill(hair, with: .color(Color(red: 0.12, green: 0.14, blue: 0.22)))
+
+                // Studio headphone headband arc + cream earcup
+                var band = Path()
+                band.move(to: CGPoint(x: w * 0.56, y: h * 0.24))
+                band.addQuadCurve(
+                    to: CGPoint(x: w * 0.66, y: h * 0.44),
+                    control: CGPoint(x: w * 0.68, y: h * 0.29)
+                )
+                ctx.stroke(band, with: .color(Color(red: 0.94, green: 0.86, blue: 0.75)), lineWidth: 4.5)
+
+                let cupOuter = CGRect(x: w * 0.57, y: h * 0.38, width: w * 0.17, height: w * 0.20)
+                ctx.fill(Path(ellipseIn: cupOuter), with: .color(Color(red: 0.95, green: 0.86, blue: 0.74)))
+                ctx.stroke(Path(ellipseIn: cupOuter), with: .color(Color(red: 0.66, green: 0.32, blue: 0.22)), lineWidth: 2.4)
             }
 
             // Bottom dark cinematic gradient + bold title
@@ -155,7 +185,7 @@ struct ProjectPosterArtworkView: View {
                 startPoint: .center,
                 endPoint: .bottom
             )
-            .frame(height: height * 0.40)
+            .frame(height: height * 0.38)
 
             Text("Mochi Diffusion")
                 .font(.system(size: 16.5, weight: .bold, design: .rounded))

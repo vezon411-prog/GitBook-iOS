@@ -35,6 +35,7 @@ struct SegmentedPillBar<Item: Identifiable & Equatable>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(titleProvider(item))
+                .accessibilityIdentifier("seg_pill_\(titleProvider(item))")
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }

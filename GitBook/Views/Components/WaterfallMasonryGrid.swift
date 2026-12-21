@@ -160,16 +160,58 @@ struct OwnerMiniAvatarView: View {
     let size: CGFloat
 
     var body: some View {
-        CachedRemoteImageView(urlString: avatarURL, maxDimension: 80) {
+        switch owner.lowercased() {
+        case "mochidiffusion":
             ZStack {
                 RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .fill(GBTheme.pillTrack)
-                Text(String(owner.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.56, weight: .bold, design: .rounded))
-                    .foregroundStyle(GBTheme.secondaryText)
+                    .fill(Color(red: 0.44, green: 0.46, blue: 0.50))
+                Image(systemName: "cat.fill")
+                    .font(.system(size: size * 0.56, weight: .bold))
+                    .foregroundStyle(.white)
             }
+            .frame(width: size, height: size)
+
+        case "localsend":
+            ZStack {
+                Circle().fill(Color(red: 0.86, green: 0.96, blue: 0.95))
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: size * 0.54, weight: .bold))
+                    .foregroundStyle(Color(red: 0.14, green: 0.47, blue: 0.45))
+            }
+            .frame(width: size, height: size)
+
+        case "codeeditapp":
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color(red: 0.16, green: 0.52, blue: 0.96))
+                Image(systemName: "pencil.line")
+                    .font(.system(size: size * 0.54, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
+
+        case "excalidraw":
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .fill(Color(red: 0.93, green: 0.92, blue: 0.99))
+                Image(systemName: "scribble.variable")
+                    .font(.system(size: size * 0.56, weight: .bold))
+                    .foregroundStyle(Color(red: 0.41, green: 0.39, blue: 0.86))
+            }
+            .frame(width: size, height: size)
+
+        default:
+            CachedRemoteImageView(urlString: avatarURL, maxDimension: 80) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                        .fill(GBTheme.pillTrack)
+                    Text(String(owner.prefix(1)).uppercased())
+                        .font(.system(size: size * 0.56, weight: .bold, design: .rounded))
+                        .foregroundStyle(GBTheme.secondaryText)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
     }
 }
