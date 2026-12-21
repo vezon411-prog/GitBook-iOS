@@ -4,11 +4,11 @@ import SwiftUI
 struct HomeFeedView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @Binding var selectedTopTab: HomeTopFeedTab
+    @Binding var selectedChannel: DiscoveryChannel
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void
 
-    @State private var selectedTopTab: HomeTopFeedTab = .discover
-    @State private var selectedChannel: DiscoveryChannel = .recommended
     @State private var showingChannelEditor = false
     @State private var selectedProject: RepoProject?
 

@@ -4,10 +4,10 @@ import SwiftUI
 struct TrendingRankView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @Binding var selectedPeriod: TrendingPeriod
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void
 
-    @State private var selectedPeriod: TrendingPeriod = .allTime
     @State private var selectedProject: RepoProject?
 
     var body: some View {

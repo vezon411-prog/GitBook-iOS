@@ -31,6 +31,7 @@ struct SourceFileReaderView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("返回目录")
+                .accessibilityIdentifier("source_reader_back_btn")
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(fileNode.name)

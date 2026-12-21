@@ -22,13 +22,13 @@ def main() -> int:
     errors = []
     passed = []
 
-    # 1. Verify RootTabShellView lazy tab mounting (eliminates 4-tab cold startup & hidden redraw fan-out)
+    # 1. Verify RootTabShellView single-stack tab mounting (eliminates 4-tab cold startup & hidden redraw fan-out)
     shell_path = os.path.join(ROOT, "GitBook", "App", "RootTabShellView.swift")
     with open(shell_path, "r", encoding="utf-8") as f:
         shell_src = f.read()
-    if "visitedTabs.contains(.trending)" not in shell_src or "visitedTabs.contains(.favorites)" not in shell_src:
-        errors.append("RootTabShellView missing lazy tab mounting (`visitedTabs`)")
-    passed.append("[RT3-PERF-LAZY] RootTabShellView lazy tab mounting verified (cold launch mounts only 首页)")
+    if "switch activeTab" not in shell_src:
+        errors.append("RootTabShellView missing single-stack activeTab switch")
+    passed.append("[RT3-PERF-SINGLE-STACK] RootTabShellView single active NavigationStack verified (zero hidden tab redraws)")
 
     # 2. Verify Zero Formatter Allocations Inside SwiftUI `var body: some View`
     for dp, _, fns in os.walk(os.path.join(ROOT, "GitBook", "Views")):

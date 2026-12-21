@@ -1,12 +1,17 @@
 import SwiftUI
 
 /// Root 5-Item Xiaohongshu Shell (`首页` · `热榜` · Coral-Red `[+]` · `收藏` · `我的`)
+/// Uses single active NavigationStack + preserved per-tab state to guarantee zero duplicate accessibility trees & 120Hz memory efficiency.
 struct RootTabShellView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
 
     @State private var activeTab: AppRootTab = .home
-    @State private var visitedTabs: Set<AppRootTab> = [.home]
+    @State private var homeTopTab: HomeTopFeedTab = .discover
+    @State private var homeChannel: DiscoveryChannel = .recommended
+    @State private var trendingPeriod: TrendingPeriod = .allTime
+    @State private var favoritesBucket: CollectionBucket = .bookmarked
+
     @State private var showingSubmitSheet = false
     @State private var showingSideMenu = false
     @State private var activeSearchRoute: SearchRoute?
@@ -17,27 +22,29 @@ struct RootTabShellView: View {
     }
 
     var body: some View {
-        ZStack {
-            NavigationStack {
-                HomeFeedView(
-                    catalog: catalog,
-                    engagement: engagement,
-                    onOpenSideMenu: { showingSideMenu = true },
-                    onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
-                )
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottomTabBar
+        Group {
+            switch activeTab {
+            case .home:
+                NavigationStack {
+                    HomeFeedView(
+                        catalog: catalog,
+                        engagement: engagement,
+                        selectedTopTab: $homeTopTab,
+                        selectedChannel: $homeChannel,
+                        onOpenSideMenu: { showingSideMenu = true },
+                        onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
+                    )
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        bottomTabBar
+                    }
                 }
-            }
-            .opacity(activeTab == .home ? 1 : 0)
-            .allowsHitTesting(activeTab == .home)
-            .accessibilityHidden(activeTab != .home)
 
-            if visitedTabs.contains(.trending) {
+            case .trending:
                 NavigationStack {
                     TrendingRankView(
                         catalog: catalog,
                         engagement: engagement,
+                        selectedPeriod: $trendingPeriod,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
                     )
@@ -45,16 +52,13 @@ struct RootTabShellView: View {
                         bottomTabBar
                     }
                 }
-                .opacity(activeTab == .trending ? 1 : 0)
-                .allowsHitTesting(activeTab == .trending)
-                .accessibilityHidden(activeTab != .trending)
-            }
 
-            if visitedTabs.contains(.favorites) {
+            case .favorites:
                 NavigationStack {
                     FavoritesView(
                         catalog: catalog,
                         engagement: engagement,
+                        selectedBucket: $favoritesBucket,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
                     )
@@ -62,12 +66,8 @@ struct RootTabShellView: View {
                         bottomTabBar
                     }
                 }
-                .opacity(activeTab == .favorites ? 1 : 0)
-                .allowsHitTesting(activeTab == .favorites)
-                .accessibilityHidden(activeTab != .favorites)
-            }
 
-            if visitedTabs.contains(.profile) {
+            case .profile:
                 NavigationStack {
                     ProfileView(
                         catalog: catalog,
@@ -77,9 +77,6 @@ struct RootTabShellView: View {
                         bottomTabBar
                     }
                 }
-                .opacity(activeTab == .profile ? 1 : 0)
-                .allowsHitTesting(activeTab == .profile)
-                .accessibilityHidden(activeTab != .profile)
             }
         }
         .sheet(isPresented: $showingSubmitSheet) {
@@ -146,7 +143,6 @@ struct RootTabShellView: View {
         return Button {
             guard activeTab != tab else { return }
             GBHaptics.selection()
-            visitedTabs.insert(tab)
             activeTab = tab
         } label: {
             VStack(spacing: 3) {

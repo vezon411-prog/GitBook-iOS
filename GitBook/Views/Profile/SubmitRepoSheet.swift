@@ -20,10 +20,12 @@ struct SubmitRepoSheet: View {
                     TextField("例如 apple/swift-nio 或 https://github.com/...", text: $repoInput)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("submit_repo_slug_input")
                 }
 
                 Section("精选中文导读（选填，留空自动提取）") {
                     TextField("一句话中文标题（像小红书封面标题一样直观）", text: $customHeadline)
+                        .accessibilityIdentifier("submit_repo_headline_input")
                     TextEditor(text: $customEditorial)
                         .frame(minHeight: 84)
                 }
@@ -60,6 +62,7 @@ struct SubmitRepoSheet: View {
                         }
                     }
                     .disabled(isFetching || repoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("submit_repo_confirm_btn")
                 }
             }
             .navigationTitle("收录开源好项目")

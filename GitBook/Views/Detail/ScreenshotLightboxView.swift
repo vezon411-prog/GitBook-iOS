@@ -120,6 +120,7 @@ struct ScreenshotLightboxView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭大图预览")
+                .accessibilityIdentifier("lightbox_close_btn")
             }
         }
     }

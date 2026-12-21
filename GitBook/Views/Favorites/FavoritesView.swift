@@ -4,10 +4,10 @@ import SwiftUI
 struct FavoritesView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @Binding var selectedBucket: CollectionBucket
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void
 
-    @State private var selectedBucket: CollectionBucket = .bookmarked
     @State private var selectedProject: RepoProject?
     @State private var showingStarSyncSheet = false
 

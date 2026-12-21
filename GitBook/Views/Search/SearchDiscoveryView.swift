@@ -63,6 +63,7 @@ struct SearchDiscoveryView: View {
                     }
                     .font(.system(size: 15))
                     .foregroundStyle(GBTheme.primaryText)
+                    .accessibilityIdentifier("search_cancel_btn")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

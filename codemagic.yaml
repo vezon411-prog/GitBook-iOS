@@ -1,7 +1,7 @@
 workflows:
-  build-gitbook-unsigned-ipa:
-    name: Build GitBook Unsigned IPA & Simulator E2E Tests
-    max_build_duration: 30
+  test-gitbook-ios-simulator:
+    name: Real iOS Simulator 3-Round Red-Blue-Purple E2E & Unsigned IPA
+    max_build_duration: 40
     instance_type: mac_mini_m2
     triggering:
       events:
@@ -11,9 +11,12 @@ workflows:
           include: true
           source: true
     environment:
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
       xcode: latest
     scripts:
-      - name: Regenerate Xcode Project & Run iOS Simulator UI Tests
+      - name: Boot Real iOS Simulator & Run 3-Round Red-Blue-Purple E2E Tests
         script: |
           set -eo pipefail
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -24,18 +27,36 @@ workflows:
           fi
           xcodegen generate
 
-          SIM_UDID=$(python3 - <<'PY'
+          SIM_INFO=$(python3 - <<'PY'
           import json, subprocess, sys
           raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]).decode("utf-8")
           data = json.loads(raw).get("devices", {})
-          for rt in sorted([k for k in data.keys() if "iOS" in k], reverse=True):
-              devs = [d for d in data.get(rt, []) if d.get("isAvailable") and "iPhone" in d.get("name", "")]
-              if devs:
-                  print(devs[0]["udid"])
-                  sys.exit(0)
-          sys.exit(1)
+          ios_runtimes = sorted([k for k in data.keys() if "iOS" in k], reverse=True)
+          chosen = None
+          preferred_names = ["iPhone 17 Pro", "iPhone 17", "iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro"]
+          for rt in ios_runtimes:
+              devs = [
+                  d for d in data.get(rt, [])
+                  if d.get("isAvailable") and "iPhone" in d.get("name", "") and "Duo" not in d.get("name", "")
+              ]
+              for pref in preferred_names:
+                  for d in devs:
+                      if d.get("name") == pref:
+                          chosen = (d["udid"], d["name"], rt)
+                          break
+                  if chosen:
+                      break
+              if not chosen and devs:
+                  chosen = (devs[0]["udid"], devs[0]["name"], rt)
+              if chosen:
+                  break
+          if not chosen:
+              sys.exit(1)
+          print(f"{chosen[0]}|{chosen[1]}|{chosen[2]}")
           PY
           )
+          SIM_UDID=$(echo "$SIM_INFO" | cut -d'|' -f1)
+          echo "Selected Real iOS Simulator: $SIM_INFO"
           xcrun simctl boot "$SIM_UDID" || true
           xcrun simctl bootstatus "$SIM_UDID" -b
 
@@ -51,6 +72,12 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
+          rm -rf sim_evidence GitBook-RealSim-Evidence.zip
+          mkdir -p sim_evidence
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$SIM_UDID/data" -name "gb_shot_*.png" -exec cp {} sim_evidence/ \; || true
+          xcrun simctl io "$SIM_UDID" screenshot sim_evidence/gb_shot_99_final_sim_state.png || true
+          ls -la sim_evidence
+          zip -qry GitBook-RealSim-Evidence.zip sim_evidence
           xcrun simctl shutdown "$SIM_UDID" || true
 
       - name: Compile and Package Unsigned Release iOS IPA
@@ -72,10 +99,18 @@ workflows:
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
           APP_PATH="build/Build/Products/Release-iphoneos/GitBook.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: GitBook.app not found at $APP_PATH"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist"
+
           rm -rf Payload GitBook-Unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/GitBook.app
           zip -qry GitBook-Unsigned.ipa Payload
-          ls -lh GitBook-Unsigned.ipa
+          ls -lh GitBook-Unsigned.ipa GitBook-RealSim-Evidence.zip
     artifacts:
       - GitBook-Unsigned.ipa
+      - GitBook-RealSim-Evidence.zip
