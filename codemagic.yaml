@@ -1,0 +1,81 @@
+workflows:
+  build-gitbook-unsigned-ipa:
+    name: Build GitBook Unsigned IPA & Simulator E2E Tests
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    environment:
+      xcode: latest
+    scripts:
+      - name: Regenerate Xcode Project & Run iOS Simulator UI Tests
+        script: |
+          set -eo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+            unzip -qo /tmp/xcodegen.zip -d /tmp/xcodegen_bin
+            chmod +x /tmp/xcodegen_bin/xcodegen/bin/xcodegen
+            export PATH="/tmp/xcodegen_bin/xcodegen/bin:$PATH"
+          fi
+          xcodegen generate
+
+          SIM_UDID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]).decode("utf-8")
+          data = json.loads(raw).get("devices", {})
+          for rt in sorted([k for k in data.keys() if "iOS" in k], reverse=True):
+              devs = [d for d in data.get(rt, []) if d.get("isAvailable") and "iPhone" in d.get("name", "")]
+              if devs:
+                  print(devs[0]["udid"])
+                  sys.exit(0)
+          sys.exit(1)
+          PY
+          )
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+
+          xcodebuild test \
+            -project GitBook.xcodeproj \
+            -scheme GitBook \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath build_sim \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+          xcrun simctl shutdown "$SIM_UDID" || true
+
+      - name: Compile and Package Unsigned Release iOS IPA
+        script: |
+          set -eo pipefail
+          xcodebuild clean build \
+            -project GitBook.xcodeproj \
+            -scheme GitBook \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+          APP_PATH="build/Build/Products/Release-iphoneos/GitBook.app"
+          rm -rf Payload GitBook-Unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/GitBook.app
+          zip -qry GitBook-Unsigned.ipa Payload
+          ls -lh GitBook-Unsigned.ipa
+    artifacts:
+      - GitBook-Unsigned.ipa

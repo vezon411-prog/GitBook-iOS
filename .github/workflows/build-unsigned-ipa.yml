@@ -1,0 +1,60 @@
+name: Build Unsigned iOS IPA (GitBook)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Verify or Regenerate Xcode Project
+        run: |
+          if command -v xcodegen >/dev/null 2>&1; then
+            echo "XcodeGen found, regenerating GitBook.xcodeproj from project.yml..."
+            xcodegen generate
+          else
+            echo "Using pre-generated native GitBook.xcodeproj..."
+          fi
+          xcodebuild -version
+
+      - name: Compile Release iOS App (Unsigned for Manual Signing / Sideloadly / TrollStore / AltStore)
+        run: |
+          xcodebuild clean build \
+            -project GitBook.xcodeproj \
+            -scheme GitBook \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package Standard Unsigned IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/GitBook.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Build failed: GitBook.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload GitBook-Unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/GitBook.app
+          zip -qry GitBook-Unsigned.ipa Payload
+          ls -lh GitBook-Unsigned.ipa
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitBook-Unsigned-IPA
+          path: GitBook-Unsigned.ipa
+          retention-days: 30

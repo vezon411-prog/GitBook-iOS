@@ -1,0 +1,624 @@
+import SwiftUI
+
+/// High-craft procedural & remote poster cover engine matching every card seen in the promo video.
+struct ProjectPosterArtworkView: View {
+    let project: RepoProject
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                switch project.posterPreset {
+                case .mochiAnimeSunset:
+                    mochiSunsetPoster(width: w, height: h)
+                case .localSendMintRadar:
+                    localSendPoster(width: w, height: h)
+                case .codeEditPurpleIDE:
+                    codeEditPoster(width: w, height: h)
+                case .excalidrawSketchFlow:
+                    excalidrawPoster(width: w, height: h)
+                case .buildYourOwnXPeach:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.98, green: 0.90, blue: 0.85),
+                        bottomRight: Color(red: 0.97, green: 0.82, blue: 0.88),
+                        badgeBg: Color(red: 0.08, green: 0.13, blue: 0.17),
+                        badgeFg: .white,
+                        symbol: "chevron.down.square",
+                        customMonogram: nil,
+                        title: "build-your-own-x"
+                    )
+                case .awesomeDogLavender:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.88, green: 0.96, blue: 0.96),
+                        bottomRight: Color(red: 0.93, green: 0.84, blue: 0.96),
+                        badgeBg: Color.white,
+                        badgeFg: Color(red: 0.22, green: 0.22, blue: 0.26),
+                        symbol: "sparkles",
+                        customMonogram: nil,
+                        title: "awesome",
+                        useAvatarCircle: true
+                    )
+                case .reaMintLilac:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.88, green: 0.95, blue: 0.96),
+                        bottomRight: Color(red: 0.92, green: 0.85, blue: 0.96),
+                        badgeBg: Color.white,
+                        badgeFg: Color(red: 0.10, green: 0.11, blue: 0.14),
+                        symbol: nil,
+                        customMonogram: "M",
+                        title: "rea"
+                    )
+                case .publicApisSkyLavender:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.85, green: 0.95, blue: 0.95),
+                        bottomRight: Color(red: 0.91, green: 0.82, blue: 0.96),
+                        badgeBg: Color.white,
+                        badgeFg: Color(red: 0.44, green: 0.74, blue: 0.84),
+                        symbol: "cube.fill",
+                        customMonogram: nil,
+                        title: "public-apis"
+                    )
+                case .freeBooksPeach:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.99, green: 0.91, blue: 0.85),
+                        bottomRight: Color(red: 0.96, green: 0.83, blue: 0.88),
+                        badgeBg: Color.white,
+                        badgeFg: Color(red: 0.25, green: 0.46, blue: 0.65),
+                        symbol: "books.vertical.fill",
+                        customMonogram: nil,
+                        title: "free-programming-books",
+                        compactTitle: true
+                    )
+                case .freeCodeCampRose:
+                    pastelRankingPoster(
+                        topLeft: Color(red: 0.99, green: 0.91, blue: 0.86),
+                        bottomRight: Color(red: 0.97, green: 0.81, blue: 0.87),
+                        badgeBg: Color(red: 0.05, green: 0.06, blue: 0.14),
+                        badgeFg: .white,
+                        symbol: "flame.fill",
+                        customMonogram: nil,
+                        title: "freeCodeCamp"
+                    )
+                case .dynamicPastel:
+                    dynamicPastelPoster()
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+    }
+
+    // MARK: - 1. Mochi Diffusion Sunset Illustration Poster (f_008.png bottom-left)
+
+    @ViewBuilder
+    private func mochiSunsetPoster(width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.16, green: 0.24, blue: 0.44),
+                    Color(red: 0.74, green: 0.39, blue: 0.27),
+                    Color(red: 0.97, green: 0.72, blue: 0.38),
+                    Color(red: 0.11, green: 0.13, blue: 0.20)
+                ],
+                startPoint: .topTrailing,
+                endPoint: .bottomLeading
+            )
+
+            // Warm glowing sunset clouds on left
+            Circle()
+                .fill(Color(red: 1.0, green: 0.84, blue: 0.52).opacity(0.62))
+                .frame(width: width * 0.68, height: width * 0.68)
+                .blur(radius: 14)
+                .offset(x: -width * 0.18, y: -height * 0.16)
+
+            Circle()
+                .fill(Color(red: 0.98, green: 0.54, blue: 0.31).opacity(0.55))
+                .frame(width: width * 0.55, height: width * 0.55)
+                .blur(radius: 10)
+                .offset(x: -width * 0.08, y: height * 0.02)
+
+            // Stylized illustrator character silhouette with studio headphones
+            ZStack {
+                // Red jacket shoulder
+                RoundedRectangle(cornerRadius: 26)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 0.74, green: 0.21, blue: 0.18), Color(red: 0.38, green: 0.10, blue: 0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: width * 0.58, height: height * 0.38)
+                    .rotationEffect(.degrees(-8))
+                    .offset(x: width * 0.18, y: height * 0.30)
+
+                // Hair & profile silhouette
+                Circle()
+                    .fill(Color(red: 0.13, green: 0.14, blue: 0.21))
+                    .frame(width: width * 0.44, height: width * 0.44)
+                    .offset(x: width * 0.18, y: -height * 0.02)
+
+                // Cream studio headphone cup
+                Circle()
+                    .fill(Color(red: 0.95, green: 0.86, blue: 0.74))
+                    .frame(width: width * 0.19, height: width * 0.19)
+                    .overlay(
+                        Circle().stroke(Color(red: 0.68, green: 0.34, blue: 0.24), lineWidth: 2.5)
+                    )
+                    .offset(x: width * 0.22, y: height * 0.02)
+            }
+
+            // Bottom dark cinematic gradient + bold title
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.76)],
+                startPoint: .center,
+                endPoint: .bottom
+            )
+            .frame(height: height * 0.40)
+
+            Text("Mochi Diffusion")
+                .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+        }
+    }
+
+    // MARK: - 2. LocalSend Mint Radar Poster (f_008.png top-left)
+
+    @ViewBuilder
+    private func localSendPoster(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.74, green: 0.94, blue: 0.91),
+                    Color(red: 0.85, green: 0.97, blue: 0.95)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            Circle()
+                .stroke(Color.white.opacity(0.55), lineWidth: 1.4)
+                .frame(width: width * 0.82, height: width * 0.82)
+
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.92))
+                .offset(x: width * 0.33, y: -height * 0.06)
+
+            Image(systemName: "doc.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.white.opacity(0.88))
+                .rotationEffect(.degrees(-14))
+                .offset(x: -width * 0.33, y: -height * 0.14)
+
+            VStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(.white)
+                    .frame(width: 58, height: 58)
+                    .shadow(color: Color(red: 0.12, green: 0.44, blue: 0.40).opacity(0.12), radius: 6, x: 0, y: 3)
+                    .overlay {
+                        ZStack {
+                            Circle()
+                                .stroke(
+                                    Color(red: 0.14, green: 0.47, blue: 0.45),
+                                    style: StrokeStyle(lineWidth: 3.2, lineCap: .round, dash: [7, 5])
+                                )
+                                .frame(width: 38, height: 38)
+                            Circle()
+                                .fill(Color(red: 0.14, green: 0.47, blue: 0.45))
+                                .frame(width: 20, height: 20)
+                        }
+                    }
+
+                Text("LocalSend")
+                    .font(.system(size: 19, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.09, green: 0.27, blue: 0.26))
+            }
+            .offset(y: 6)
+        }
+    }
+
+    // MARK: - 3. CodeEdit Purple macOS IDE Poster (f_008.png top-right)
+
+    @ViewBuilder
+    private func codeEditPoster(width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.13, green: 0.14, blue: 0.39),
+                    Color(red: 0.35, green: 0.26, blue: 0.72),
+                    Color(red: 0.65, green: 0.24, blue: 0.85)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(spacing: 10) {
+                HStack(spacing: 7) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.22, green: 0.64, blue: 1.0), Color(red: 0.11, green: 0.39, blue: 0.92)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 26, height: 26)
+                        .overlay {
+                            Image(systemName: "pencil.and.outline")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+
+                    Text("CodeEdit")
+                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                .padding(.top, 22)
+
+                // Mini macOS Dark Editor Window
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.red.opacity(0.85)).frame(width: 5, height: 5)
+                        Circle().fill(Color.yellow.opacity(0.85)).frame(width: 5, height: 5)
+                        Circle().fill(Color.green.opacity(0.85)).frame(width: 5, height: 5)
+                        Spacer()
+                    }
+                    HStack(alignment: .top, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.22)).frame(width: 24, height: 3.5)
+                            RoundedRectangle(cornerRadius: 1.5).fill(Color.blue.opacity(0.55)).frame(width: 28, height: 3.5)
+                            RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.18)).frame(width: 20, height: 3.5)
+                            RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.18)).frame(width: 25, height: 3.5)
+                        }
+                        Divider().background(Color.white.opacity(0.12))
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Capsule().fill(Color.pink.opacity(0.8)).frame(width: 20, height: 3.5)
+                                Capsule().fill(Color.cyan.opacity(0.8)).frame(width: 34, height: 3.5)
+                            }
+                            HStack(spacing: 4) {
+                                Capsule().fill(Color.purple.opacity(0.8)).frame(width: 14, height: 3.5)
+                                Capsule().fill(Color.green.opacity(0.75)).frame(width: 42, height: 3.5)
+                            }
+                            Capsule().fill(Color.white.opacity(0.32)).frame(width: 54, height: 3.5)
+                            HStack(spacing: 4) {
+                                Capsule().fill(Color.orange.opacity(0.8)).frame(width: 24, height: 3.5)
+                                Capsule().fill(Color.white.opacity(0.45)).frame(width: 28, height: 3.5)
+                            }
+                            Capsule().fill(Color.cyan.opacity(0.65)).frame(width: 40, height: 3.5)
+                        }
+                    }
+                }
+                .padding(8)
+                .frame(width: width * 0.86, height: height * 0.50)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(red: 0.10, green: 0.11, blue: 0.15))
+                        .shadow(color: .black.opacity(0.4), radius: 6, x: 0, y: 3)
+                )
+            }
+        }
+    }
+
+    // MARK: - 4. Excalidraw Hand-Drawn Flowchart Poster (f_008.png bottom-right)
+
+    @ViewBuilder
+    private func excalidrawPoster(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.96, green: 0.95, blue: 0.99),
+                    Color(red: 0.92, green: 0.91, blue: 0.98)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: "scribble.variable")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color(red: 0.41, green: 0.39, blue: 0.86))
+                    Text("Excalidraw")
+                        .font(.system(size: 15.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.16))
+                }
+                .padding(.top, 14)
+
+                // Hand-drawn diagram canvas preview
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: width * 0.86, height: height * 0.54)
+                    .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                    .overlay {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color(red: 1.0, green: 0.95, blue: 0.68))
+                                .frame(width: 26, height: 22)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.orange.opacity(0.6), lineWidth: 1))
+
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color(red: 0.28, green: 0.30, blue: 0.36))
+
+                            VStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color(red: 0.82, green: 0.92, blue: 1.0))
+                                    .frame(width: 28, height: 16)
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color(red: 0.98, green: 0.83, blue: 0.88))
+                                    .frame(width: 28, height: 16)
+                            }
+
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color(red: 0.28, green: 0.30, blue: 0.36))
+
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(Color(red: 0.86, green: 0.82, blue: 0.99))
+                                .frame(width: 26, height: 22)
+                        }
+                    }
+            }
+        }
+    }
+
+    // MARK: - 5. Pastel All-Time Ranking Cards (f_013.png)
+
+    @ViewBuilder
+    private func pastelRankingPoster(
+        topLeft: Color,
+        bottomRight: Color,
+        badgeBg: Color,
+        badgeFg: Color,
+        symbol: String?,
+        customMonogram: String?,
+        title: String,
+        useAvatarCircle: Bool = false,
+        compactTitle: Bool = false
+    ) -> some View {
+        ZStack {
+            LinearGradient(
+                colors: [topLeft, bottomRight],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(spacing: 10) {
+                if useAvatarCircle, let avatarURL = project.ownerAvatarURL {
+                    CachedRemoteImageView(urlString: avatarURL, maxDimension: 180) {
+                        Circle()
+                            .fill(badgeBg)
+                            .overlay {
+                                Image(systemName: symbol ?? "sparkles")
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(badgeFg)
+                            }
+                    }
+                    .frame(width: 56, height: 56)
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+                } else {
+                    Circle()
+                        .fill(badgeBg)
+                        .frame(width: 54, height: 54)
+                        .shadow(color: .black.opacity(0.07), radius: 4, x: 0, y: 2)
+                        .overlay {
+                            if let mono = customMonogram {
+                                Text(mono)
+                                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                                    .foregroundStyle(badgeFg)
+                            } else if let symbol {
+                                Image(systemName: symbol)
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(badgeFg)
+                            }
+                        }
+                }
+
+                Text(title)
+                    .font(.system(size: compactTitle ? 12.5 : 16, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.08, green: 0.08, blue: 0.11))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .padding(.horizontal, 10)
+            }
+            .offset(y: 6)
+        }
+    }
+
+    // MARK: - 6. Dynamic Pastel Poster for Live & Extended Catalog Projects
+
+    @ViewBuilder
+    private func dynamicPastelPoster() -> some View {
+        let palettes: [(Color, Color, Color)] = [
+            (Color(red: 0.87, green: 0.94, blue: 0.99), Color(red: 0.91, green: 0.86, blue: 0.98), Color(red: 0.21, green: 0.45, blue: 0.85)),
+            (Color(red: 0.98, green: 0.91, blue: 0.86), Color(red: 0.97, green: 0.83, blue: 0.89), Color(red: 0.82, green: 0.29, blue: 0.38)),
+            (Color(red: 0.85, green: 0.96, blue: 0.92), Color(red: 0.88, green: 0.91, blue: 0.99), Color(red: 0.14, green: 0.54, blue: 0.46)),
+            (Color(red: 0.94, green: 0.90, blue: 0.99), Color(red: 0.99, green: 0.89, blue: 0.92), Color(red: 0.47, green: 0.30, blue: 0.82))
+        ]
+        let pick = palettes[abs(project.id.hashValue) % palettes.count]
+
+        ZStack {
+            LinearGradient(colors: [pick.0, pick.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+            VStack(spacing: 10) {
+                CachedRemoteImageView(urlString: project.ownerAvatarURL, maxDimension: 160) {
+                    Circle()
+                        .fill(.white)
+                        .overlay {
+                            Text(String(project.name.prefix(1)).uppercased())
+                                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                                .foregroundStyle(pick.2)
+                        }
+                }
+                .frame(width: 52, height: 52)
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+
+                Text(project.name)
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.10, green: 0.11, blue: 0.15))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 10)
+
+                Text(project.language)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(pick.2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.white.opacity(0.75)))
+            }
+            .offset(y: 4)
+        }
+    }
+}
+
+// MARK: - Detail Hero Showcase Window (Exact Match for Mochi Diffusion Dark macOS Window in f_016.png)
+
+struct ProjectHeroShowcaseCanvas: View {
+    let project: RepoProject
+    let slideIndex: Int
+
+    var body: some View {
+        if project.id == "mochidiffusion/mochidiffusion" {
+            mochiMacGalleryWindow
+        } else {
+            ProjectPosterArtworkView(project: project)
+        }
+    }
+
+    private var mochiMacGalleryWindow: some View {
+        let tilePalettes: [(Color, Color, String)] = [
+            (Color(red: 0.15, green: 0.58, blue: 0.68), Color(red: 0.92, green: 0.48, blue: 0.36), "person.crop.artframe"),
+            (Color(red: 0.78, green: 0.58, blue: 0.38), Color(red: 0.36, green: 0.25, blue: 0.20), "hare.fill"),
+            (Color(red: 0.64, green: 0.72, blue: 0.55), Color(red: 0.22, green: 0.28, blue: 0.32), "figure.walk"),
+            (Color(red: 0.38, green: 0.66, blue: 0.54), Color(red: 0.85, green: 0.64, blue: 0.34), "cat.fill"),
+            (Color(red: 0.84, green: 0.62, blue: 0.34), Color(red: 0.18, green: 0.30, blue: 0.42), "bird.fill"),
+            (Color(red: 0.36, green: 0.44, blue: 0.52), Color(red: 0.16, green: 0.20, blue: 0.25), "pawprint.fill"),
+            (Color(red: 0.88, green: 0.44, blue: 0.58), Color(red: 0.34, green: 0.22, blue: 0.38), "tortoise.fill"),
+            (Color(red: 0.48, green: 0.34, blue: 0.82), Color(red: 0.20, green: 0.72, blue: 0.78), "sparkles"),
+            (Color(red: 0.86, green: 0.54, blue: 0.28), Color(red: 0.22, green: 0.24, blue: 0.30), "leaf.fill")
+        ]
+
+        return ZStack {
+            Color(red: 0.94, green: 0.95, blue: 0.96)
+
+            VStack(spacing: 0) {
+                // macOS Window Titlebar
+                HStack(spacing: 5) {
+                    Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)).frame(width: 7, height: 7)
+                    Circle().fill(Color(red: 1.0, green: 0.74, blue: 0.18)).frame(width: 7, height: 7)
+                    Circle().fill(Color(red: 0.16, green: 0.78, blue: 0.25)).frame(width: 7, height: 7)
+                    Text("Mochi Diffusion — Core ML Gallery")
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .padding(.leading, 6)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 20)
+                .background(Color(red: 0.15, green: 0.16, blue: 0.18))
+
+                // 3-Column macOS Workspace: Left Prompt Controls | Center 3x3 Art Grid | Right Inspector
+                HStack(spacing: 1) {
+                    // Left Prompt Sidebar
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Prompt")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.6))
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color.white.opacity(0.08))
+                            .frame(height: 36)
+                            .overlay(alignment: .topLeading) {
+                                Text("cinematic golden sunset, studio portrait, oil illustration")
+                                    .font(.system(size: 5.5))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .padding(3)
+                            }
+                        HStack {
+                            Spacer()
+                            Text("Generate")
+                                .font(.system(size: 6, weight: .bold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(Color(red: 0.96, green: 0.78, blue: 0.26)))
+                        }
+                        ForEach(0..<4, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Color.white.opacity(0.11))
+                                .frame(height: 6)
+                        }
+                        Spacer()
+                    }
+                    .padding(6)
+                    .frame(width: 74)
+                    .background(Color(red: 0.12, green: 0.13, blue: 0.15))
+
+                    // Center 3x3 AI Illustration Grid
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+                        ForEach(0..<9, id: \.self) { idx in
+                            let item = tilePalettes[(idx + slideIndex) % tilePalettes.count]
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(
+                                    LinearGradient(colors: [item.0, item.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                )
+                                .aspectRatio(1.0, contentMode: .fit)
+                                .overlay {
+                                    Image(systemName: item.2)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.88))
+                                }
+                                .overlay {
+                                    if idx == 4 {
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .stroke(Color(red: 0.98, green: 0.80, blue: 0.28), lineWidth: 1.8)
+                                    }
+                                }
+                        }
+                    }
+                    .padding(6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(red: 0.09, green: 0.10, blue: 0.12))
+
+                    // Right Preview & Parameter Inspector
+                    VStack(alignment: .leading, spacing: 5) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(red: 0.84, green: 0.62, blue: 0.34), Color(red: 0.18, green: 0.30, blue: 0.42)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .frame(height: 62)
+                            .overlay {
+                                Image(systemName: "bird.fill")
+                                    .font(.system(size: 22))
+                                    .foregroundStyle(.white.opacity(0.92))
+                            }
+
+                        Text("Apple Neural Engine\nModel: SD-2.1-CoreML\nSteps: 28 · Guidance: 7.5\nSeed: 391847201")
+                            .font(.system(size: 5.8, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineSpacing(1.5)
+                        Spacer()
+                    }
+                    .padding(6)
+                    .frame(width: 86)
+                    .background(Color(red: 0.12, green: 0.13, blue: 0.15))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .shadow(color: .black.opacity(0.22), radius: 10, x: 0, y: 4)
+            .padding(12)
+        }
+    }
+}

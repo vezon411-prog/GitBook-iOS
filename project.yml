@@ -1,0 +1,61 @@
+name: GitBook
+options:
+  bundleIdPrefix: com.wilmer.gitbook
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.4"
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  GitBook:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: GitBook
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wilmer.gitbook.discovery
+        INFOPLIST_FILE: GitBook/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: ""
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        ENABLE_BITCODE: NO
+
+  GitBookUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: GitBookUITests
+    dependencies:
+      - target: GitBook
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wilmer.gitbook.discovery.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GitBook
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: "-"
+        PROVISIONING_PROFILE_SPECIFIER: ""
+
+schemes:
+  GitBook:
+    build:
+      targets:
+        GitBook: all
+        GitBookUITests: [test]
+    test:
+      targets:
+        - GitBookUITests
