@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// High-craft procedural & live remote poster cover engine (real README screenshots -> GitHub OpenGraph -> deterministic pastel fallback).
 struct ProjectPosterArtworkView: View {
@@ -453,68 +454,16 @@ struct ProjectPosterArtworkView: View {
     }
 }
 
-// MARK: - Live Repo Cover (README Real Screenshot -> GitHub OpenGraph -> Deterministic Pastel Poster)
+// MARK: - Live Repo Cover (Aspect-Aware README Screenshot -> Crisp Deterministic Pastel Poster, Zero Cropped Text!)
 
 private struct LiveRepoCoverArtworkView: View {
     let project: RepoProject
     let width: CGFloat
     let height: CGFloat
 
-    @State private var readmeCoverURL: String?
+    @State private var readmeImage: UIImage?
 
-    private var candidateURLs: [String] {
-        var list: [String] = []
-        if let readmeCoverURL, !readmeCoverURL.isEmpty {
-            list.append(readmeCoverURL)
-        }
-        if let og = project.openGraphImageURL, !og.isEmpty {
-            list.append(og)
-        }
-        return list
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            CachedRemoteImageView(
-                candidateURLs: candidateURLs,
-                maxDimension: 520,
-                contentMode: .fill
-            ) {
-                pastelFallback
-            }
-            .frame(width: width, height: height)
-            .clipped()
-
-            if readmeCoverURL != nil {
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.62)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-                .frame(height: min(64, height * 0.42))
-
-                Text(project.name)
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
-                    .padding(.horizontal, 9)
-                    .padding(.bottom, 8)
-            }
-        }
-        .task(id: project.id) {
-            if let cached = await ReadmeMediaResolver.shared.cached(project.id) {
-                readmeCoverURL = cached.cover
-                return
-            }
-            let resolved = await ReadmeMediaResolver.shared.media(for: project)
-            if !Task.isCancelled, let cover = resolved.cover {
-                readmeCoverURL = cover
-            }
-        }
-    }
-
-    private var pastelFallback: some View {
+    private var palette: (Color, Color, Color) {
         let palettes: [(Color, Color, Color)] = [
             (Color(red: 0.87, green: 0.94, blue: 0.99), Color(red: 0.91, green: 0.86, blue: 0.98), Color(red: 0.21, green: 0.45, blue: 0.85)),
             (Color(red: 0.98, green: 0.91, blue: 0.86), Color(red: 0.97, green: 0.83, blue: 0.89), Color(red: 0.82, green: 0.29, blue: 0.38)),
@@ -522,7 +471,95 @@ private struct LiveRepoCoverArtworkView: View {
             (Color(red: 0.94, green: 0.90, blue: 0.99), Color(red: 0.99, green: 0.89, blue: 0.92), Color(red: 0.47, green: 0.30, blue: 0.82)),
             (Color(red: 0.99, green: 0.94, blue: 0.84), Color(red: 0.92, green: 0.95, blue: 0.99), Color(red: 0.72, green: 0.42, blue: 0.12))
         ]
-        let pick = palettes[GBStableHash.index(project.id, count: palettes.count)]
+        return palettes[GBStableHash.index(project.id, count: palettes.count)]
+    }
+
+    var body: some View {
+        Group {
+            if let img = readmeImage {
+                let aspect = img.size.width / max(1, img.size.height)
+                if aspect > 2.15 || aspect < 0.42 {
+                    // Wide banner or wordmark (e.g. HERMES-AGENT): fit cleanly inside pastel poster without clipping letters
+                    wideBannerPoster(image: img)
+                } else {
+                    // Real UI screenshot / artwork: full-bleed Xiaohongshu cover with subtle bottom title readability strip
+                    ZStack(alignment: .bottomLeading) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: width, height: height)
+                            .clipped()
+
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.64)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+                        .frame(height: min(64, height * 0.42))
+
+                        Text(project.name)
+                            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .shadow(color: .black.opacity(0.42), radius: 2, x: 0, y: 1)
+                            .padding(.horizontal, 9)
+                            .padding(.bottom, 8)
+                    }
+                }
+            } else {
+                pastelFallback
+            }
+        }
+        .task(id: project.id) {
+            let media: ReadmeMedia
+            if let cached = await ReadmeMediaResolver.shared.cached(project.id) {
+                media = cached
+            } else {
+                media = await ReadmeMediaResolver.shared.media(for: project)
+            }
+            guard !Task.isCancelled, let coverURL = media.cover else { return }
+            let loaded = await RemoteImageLoader.shared.loadImage(from: coverURL, maxPixelDimension: 520)
+            if !Task.isCancelled, let loaded {
+                readmeImage = loaded
+            }
+        }
+    }
+
+    private func wideBannerPoster(image: UIImage) -> some View {
+        let pick = palette
+        return ZStack {
+            LinearGradient(colors: [pick.0, pick.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+
+            VStack(spacing: 10) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: width - 20, maxHeight: height * 0.46)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+
+                Text(project.name)
+                    .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(red: 0.10, green: 0.11, blue: 0.15))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 10)
+
+                if !project.language.isEmpty && project.language != "其他" {
+                    Text(project.language)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(pick.2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(Color.white.opacity(0.8)))
+                }
+            }
+            .padding(.top, 18)
+        }
+    }
+
+    private var pastelFallback: some View {
+        let pick = palette
 
         return ZStack {
             LinearGradient(colors: [pick.0, pick.1], startPoint: .topLeading, endPoint: .bottomTrailing)

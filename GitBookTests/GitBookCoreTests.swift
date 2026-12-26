@@ -109,6 +109,7 @@ final class GitBookCoreTests: XCTestCase {
         XCTAssertFalse(GBTextHeuristics.containsCJK("Hello Swift"))
         XCTAssertTrue(GBTextHeuristics.isMostlyLatin("Fast local file sharing app"))
         XCTAssertFalse(GBTextHeuristics.isMostlyLatin("本地局域网传文件工具"))
+        XCTAssertEqual(GBHTMLText.clean("<td><b>A real terminal interface</b></td><td>Full TUI</td>"), "A real terminal interface Full TUI")
     }
 
     // MARK: - 4. FeedPlanBuilder Seed Rotation ("换一批") & Language Qualifiers

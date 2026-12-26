@@ -543,9 +543,34 @@ actor GitHubAPIService {
             return cached
         }
         let subSegments = filePath.split(separator: "/").map(String.init)
-        guard !subSegments.isEmpty, !subSegments.contains("..") else {
+        guard !subSegments.isEmpty, !subSegments.contains(".."), !subSegments.contains(".") else {
             throw GitHubAPIError.invalidPayload
         }
+
+        // 1. Try raw.githubusercontent.com first (ZERO GitHub API quota — works even when Core API is rate-limited!)
+        let refSegment = (branch.trimmingCharacters(in: .whitespaces).isEmpty || branch == "HEAD") ? "HEAD" : branch
+        if let encodedRef = refSegment.addingPercentEncoding(withAllowedCharacters: Self.strictPathSegmentAllowed) {
+            let encodedPath = subSegments.compactMap { $0.addingPercentEncoding(withAllowedCharacters: Self.strictPathSegmentAllowed) }.joined(separator: "/")
+            let rawURLString = "https://raw.githubusercontent.com/\(owner)/\(repo)/\(encodedRef)/\(encodedPath)"
+            if let rawURL = URL(string: rawURLString), rawURL.scheme == "https" {
+                var rawReq = URLRequest(url: rawURL)
+                rawReq.timeoutInterval = 10
+                rawReq.setValue("GitBook-iOS-Discovery/1.1", forHTTPHeaderField: "User-Agent")
+                if let (rawData, resp) = try? await session.data(for: rawReq),
+                   let http = resp as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode) {
+                    if rawData.prefix(512).contains(0) {
+                        return "// [二进制文件（\(GBFormatters.formatBytes(rawData.count))），不支持纯文本预览]"
+                    }
+                    let text = String(decoding: rawData.prefix(200_000), as: UTF8.self)
+                    let capped = text.count > 60_000 ? String(text.prefix(60_000)) + "\n\n// ... 已截断超大文件尾部以保证流畅阅读 ..." : text
+                    fileTextCache[cacheKey] = capped
+                    return capped
+                }
+            }
+        }
+
+        // 2. Fallback to GitHub Contents API (supports private repos with PAT & custom refs)
         let req = try makeGitHubRequest(
             pathComponents: ["repos", owner, repo, "contents"] + subSegments,
             queryItems: Self.refQuery(branch)

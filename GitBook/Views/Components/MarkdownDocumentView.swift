@@ -167,9 +167,9 @@ struct MarkdownDocumentView: View {
         if let regex = ReadmeMediaExtractor.markdownImageRegex {
             text = GBHTMLText.replace(regex, in: text, with: "")
         }
-        // Strip HTML tags (e.g. <p align="center">, <a href=...>, <img>, <br>) cleanly
+        // Strip HTML tags (e.g. <p align="center">, <td>, <br>) while preserving word boundaries
         if text.contains("<") && text.contains(">") {
-            text = GBHTMLText.stripTags(text)
+            text = GBHTMLText.collapseWhitespace(GBHTMLText.stripTags(text))
         }
         text = GBHTMLText.decodeEntities(text)
         return text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -276,7 +276,7 @@ enum GBHTMLText {
     }
 
     static func stripTags(_ text: String) -> String {
-        replace(tagRegex, in: text, with: "")
+        replace(tagRegex, in: text, with: " ")
     }
 
     static func decodeEntities(_ text: String) -> String {
