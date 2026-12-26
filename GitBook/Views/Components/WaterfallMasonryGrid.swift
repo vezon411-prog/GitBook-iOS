@@ -1,11 +1,16 @@
 import SwiftUI
 
-/// True 2-Column Height-Balanced Xiaohongshu Waterfall Masonry Grid.
+/// True 2-Column Height-Balanced Xiaohongshu Waterfall Masonry Grid with Infinite Pagination & On-Device Translation.
 struct WaterfallMasonryGrid: View {
     let projects: [RepoProject]
+    @ObservedObject var translator: TranslationCenter
     let isLikedProvider: (String) -> Bool
     let onToggleLike: (RepoProject) -> Void
     let onSelectProject: (RepoProject) -> Void
+    var hasMore: Bool = false
+    var isLoadingMore: Bool = false
+    var loadMoreError: String? = nil
+    var onLoadMore: (() -> Void)? = nil
 
     private var splitColumns: (left: [RepoProject], right: [RepoProject]) {
         var left: [RepoProject] = []
@@ -27,80 +32,242 @@ struct WaterfallMasonryGrid: View {
         return (left, right)
     }
 
+    private var tailTriggerIDs: Set<String> {
+        Set(projects.suffix(4).map(\.id))
+    }
+
     var body: some View {
         let cols = splitColumns
-        HStack(alignment: .top, spacing: 9) {
-            LazyVStack(spacing: 9) {
-                ForEach(cols.left) { project in
-                    ProjectWaterfallCardView(
-                        project: project,
-                        isLiked: isLikedProvider(project.id),
-                        onToggleLike: { onToggleLike(project) },
-                        onTapCard: { onSelectProject(project) }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity)
+        let triggerIDs = tailTriggerIDs
 
-            LazyVStack(spacing: 9) {
-                ForEach(cols.right) { project in
-                    ProjectWaterfallCardView(
-                        project: project,
-                        isLiked: isLikedProvider(project.id),
-                        onToggleLike: { onToggleLike(project) },
-                        onTapCard: { onSelectProject(project) }
-                    )
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 9) {
+                LazyVStack(spacing: 9) {
+                    ForEach(cols.left) { project in
+                        cardRow(project: project, isTail: triggerIDs.contains(project.id))
+                    }
                 }
+                .frame(maxWidth: .infinity)
+
+                LazyVStack(spacing: 9) {
+                    ForEach(cols.right) { project in
+                        cardRow(project: project, isTail: triggerIDs.contains(project.id))
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+
+            paginationFooter
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 24)
+        .padding(.bottom, 22)
+    }
+
+    private func cardRow(project: RepoProject, isTail: Bool) -> some View {
+        ProjectWaterfallCardView(
+            project: project,
+            headline: translator.displayHeadline(for: project),
+            isLiked: isLikedProvider(project.id),
+            onToggleLike: { onToggleLike(project) },
+            onTapCard: { onSelectProject(project) }
+        )
+        .onAppear {
+            translator.request(project)
+            if isTail && hasMore && !isLoadingMore {
+                onLoadMore?()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var paginationFooter: some View {
+        if onLoadMore != nil {
+            if isLoadingMore {
+                HStack(spacing: 8) {
+                    ProgressView().scaleEffect(0.85)
+                    Text("正在从 GitHub 加载更多项目...")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(GBTheme.secondaryText)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .accessibilityIdentifier("feed_loading_more_footer")
+            } else if let err = loadMoreError, hasMore {
+                VStack(spacing: 8) {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(GBTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        GBHaptics.selection()
+                        onLoadMore?()
+                    } label: {
+                        Text("点击重试加载更多")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(GBTheme.brandRed)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(GBTheme.brandRed.opacity(0.11)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+            } else if hasMore {
+                Button {
+                    GBHaptics.selection()
+                    onLoadMore?()
+                } label: {
+                    Text("加载更多 GitHub 开源项目")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(GBTheme.secondaryText)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(GBTheme.cardSurface))
+                        .overlay(Capsule().stroke(GBTheme.hairline, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 16)
+                .accessibilityIdentifier("feed_load_more_btn")
+            } else if !projects.isEmpty {
+                Text("— 已展示全部 \(projects.count) 个项目 · 下拉换一批 —")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(GBTheme.tertiaryText)
+                    .padding(.vertical, 18)
+            }
+        }
     }
 }
 
-/// Individual Xiaohongshu Project Waterfall Card (exact match to f_008.png & f_013.png).
+/// Crisp initial loading skeleton matching the 2-column Xiaohongshu waterfall layout.
+struct WaterfallSkeletonGrid: View {
+    private let leftRatios: [Double] = [1.18, 0.86, 1.02]
+    private let rightRatios: [Double] = [0.84, 1.14, 0.92]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 7) {
+                ProgressView().scaleEffect(0.8)
+                Text("正在连接 GitHub 拉取实时开源项目...")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(GBTheme.secondaryText)
+            }
+            .padding(.top, 10)
+
+            HStack(alignment: .top, spacing: 9) {
+                VStack(spacing: 9) {
+                    ForEach(0..<leftRatios.count, id: \.self) { idx in
+                        skeletonCard(ratio: leftRatios[idx])
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                VStack(spacing: 9) {
+                    ForEach(0..<rightRatios.count, id: \.self) { idx in
+                        skeletonCard(ratio: rightRatios[idx])
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.bottom, 24)
+        .accessibilityIdentifier("feed_skeleton_loading")
+    }
+
+    private func skeletonCard(ratio: Double) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .aspectRatio(1.0 / ratio, contentMode: .fit)
+                .background(GBTheme.pillTrack)
+
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(GBTheme.pillTrack)
+                    .frame(height: 13)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(GBTheme.pillTrack.opacity(0.75))
+                    .frame(width: 96, height: 12)
+                HStack {
+                    Circle().fill(GBTheme.pillTrack).frame(width: 16, height: 16)
+                    RoundedRectangle(cornerRadius: 3).fill(GBTheme.pillTrack).frame(width: 58, height: 10)
+                    Spacer()
+                }
+            }
+            .padding(10)
+        }
+        .background(GBTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(GBTheme.hairline, lineWidth: 0.7)
+        )
+    }
+}
+
+/// Individual Xiaohongshu Project Waterfall Card with live stars-gained badge, language tag & accessible 44pt like target.
 struct ProjectWaterfallCardView: View {
     let project: RepoProject
+    let headline: String
     let isLiked: Bool
     let onToggleLike: () -> Void
     let onTapCard: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Cover Poster + Top-Right Frosted Star Capsule (`★ 104.6k`)
             Button(action: onTapCard) {
-                ZStack(alignment: .topTrailing) {
+                ZStack {
                     Color.clear
-                        .aspectRatio(1.0 / max(0.75, min(1.35, project.coverHeightRatio)), contentMode: .fit)
+                        .aspectRatio(1.0 / max(0.74, min(1.32, project.coverHeightRatio)), contentMode: .fit)
                         .overlay {
                             ProjectPosterArtworkView(project: project)
                         }
                         .clipped()
 
-                    HStack(spacing: 3) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text(project.formattedStars)
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
+                    VStack {
+                        HStack(alignment: .top, spacing: 4) {
+                            if let trend = project.starsTodayText, !trend.isEmpty {
+                                HStack(spacing: 2.5) {
+                                    Image(systemName: "flame.fill")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                    Text(trend)
+                                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(GBTheme.brandRed.opacity(0.92)))
+                            }
+
+                            Spacer(minLength: 4)
+
+                            HStack(spacing: 3) {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                                Text(project.formattedStars)
+                                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 7.5)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(Color.black.opacity(0.50)))
+                        }
+                        .padding(7)
+
+                        Spacer()
                     }
-                    .padding(.horizontal, 7.5)
-                    .padding(.vertical, 3.5)
-                    .background(Capsule().fill(Color.black.opacity(0.46)))
-                    .padding(8)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("card_cover_\(project.id)")
 
-            // Card Text & Author/Like Footer
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
                 Button(action: onTapCard) {
-                    Text(project.chineseHeadline)
-                        .font(.system(size: 14, weight: .semibold))
+                    Text(headline)
+                        .font(.system(size: 13.8, weight: .semibold))
                         .foregroundStyle(GBTheme.primaryText)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -109,7 +276,7 @@ struct ProjectWaterfallCardView: View {
                 }
                 .buttonStyle(.plain)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Button(action: onTapCard) {
                         HStack(spacing: 5) {
                             OwnerMiniAvatarView(owner: project.owner, avatarURL: project.ownerAvatarURL, size: 17)
@@ -117,13 +284,21 @@ struct ProjectWaterfallCardView: View {
                                 .font(.system(size: 11.5, weight: .regular))
                                 .foregroundStyle(GBTheme.secondaryText)
                                 .lineLimit(1)
+                            if !project.language.isEmpty && project.language != "其他" && project.language != "开源" {
+                                Text("·")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(GBTheme.tertiaryText)
+                                Text(project.language)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(GBTheme.tertiaryText)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 2)
 
-                    // 44x44 HIG accessible like target while keeping compact card footer height
                     Button {
                         GBHaptics.impact(.light)
                         onToggleLike()
@@ -142,7 +317,7 @@ struct ProjectWaterfallCardView: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 9)
-            .padding(.bottom, 8)
+            .padding(.bottom, 7)
         }
         .background(GBTheme.cardSurface)
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -151,6 +326,56 @@ struct ProjectWaterfallCardView: View {
                 .stroke(GBTheme.hairline, lineWidth: 0.7)
         )
         .shadow(color: .black.opacity(0.03), radius: 4, x: 0, y: 2)
+    }
+}
+
+/// Reusable non-blocking status/error notice strip with one-tap retry.
+struct FeedNoticeBannerView: View {
+    let message: String
+    let isError: Bool
+    var retryTitle: String = "重试"
+    var onRetry: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isError ? GBTheme.brandRed : Color.green)
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(GBTheme.primaryText)
+                .lineLimit(2)
+
+            Spacer(minLength: 6)
+
+            if let onRetry {
+                Button {
+                    GBHaptics.selection()
+                    onRetry()
+                } label: {
+                    Text(retryTitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4.5)
+                        .background(Capsule().fill(GBTheme.brandRed))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isError ? GBTheme.brandRed.opacity(0.09) : GBTheme.cardSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(isError ? GBTheme.brandRed.opacity(0.22) : GBTheme.hairline, lineWidth: 0.8)
+        )
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
     }
 }
 

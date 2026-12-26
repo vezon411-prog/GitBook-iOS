@@ -94,14 +94,33 @@ enum GBFormatters {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.unitsStyle = .short
+        return f
+    }()
 
     /// Format star count like video badges: `104.6k`, `23.2k`, `8.0k`, `569.8k`, `363`
     static func formatStars(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            return String(format: "%.1fm", Double(count) / 1_000_000.0)
+        }
         if count >= 1_000 {
-            let kVal = Double(count) / 1_000.0
-            return String(format: "%.1fk", kVal)
+            return String(format: "%.1fk", Double(count) / 1_000.0)
         }
         return "\(max(0, count))"
+    }
+
+    /// Thousands separator without allocating a NumberFormatter: `1234567` -> `1,234,567`
+    static func groupedNumber(_ value: Int) -> String {
+        let digits = String(max(0, value))
+        var output = ""
+        for (index, character) in digits.reversed().enumerated() {
+            if index > 0 && index % 3 == 0 { output.append(",") }
+            output.append(character)
+        }
+        return String(output.reversed())
     }
 
     /// Format file sizes exactly like video `源码` list: `25 字节`, `354 字节`, `13 kB`, `130 kB`, `2.4 MB`
@@ -118,13 +137,33 @@ enum GBFormatters {
         }
     }
 
+    private static func unsafeParse(_ isoString: String) -> Date? {
+        isoParser.date(from: isoString) ?? isoFallbackParser.date(from: isoString)
+    }
+
+    static func parseISODate(_ isoString: String) -> Date? {
+        guard !isoString.isEmpty else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return unsafeParse(isoString)
+    }
+
     static func formatISODate(_ isoString: String) -> String {
         lock.lock()
         defer { lock.unlock() }
-        if let date = isoParser.date(from: isoString) ?? isoFallbackParser.date(from: isoString) {
+        if let date = unsafeParse(isoString) {
             return shortDateFormatter.string(from: date)
         }
         return String(isoString.prefix(10))
+    }
+
+    /// `3天前`, `5小时前`
+    static func relativeTime(fromISO isoString: String?) -> String? {
+        guard let isoString, !isoString.isEmpty else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let date = unsafeParse(isoString) else { return nil }
+        return relativeFormatter.localizedString(for: date, relativeTo: Date())
     }
 }
 
@@ -147,6 +186,120 @@ enum GBHaptics {
         let gen = UINotificationFeedbackGenerator()
         gen.prepare()
         gen.notificationOccurred(.success)
+    }
+}
+
+// MARK: - Process-Stable Hash (Swift `hashValue` is randomized per launch and must never drive layout)
+
+enum GBStableHash {
+    /// 64-bit FNV-1a
+    static func value(_ text: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100000001b3
+        }
+        return hash
+    }
+
+    static func index(_ text: String, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return Int(value(text) % UInt64(count))
+    }
+}
+
+/// Deterministic SplitMix64 generator so every "换一批" seed reproduces the same plan.
+struct GBSeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed &+ 0x9E3779B97F4A7C15
+    }
+
+    mutating func next() -> UInt64 {
+        state = state &+ 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// GitHub search qualifiers require UTC `yyyy-MM-dd`.
+enum GBDateQuery {
+    private static let lock = NSLock()
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func daysAgo(_ days: Int) -> String {
+        let date = Date().addingTimeInterval(-Double(max(0, days)) * 86_400)
+        lock.lock()
+        defer { lock.unlock() }
+        return formatter.string(from: date)
+    }
+}
+
+enum GBTextHeuristics {
+    static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
+        }
+    }
+
+    /// True when the text is predominantly Latin letters (safe to send to an en -> zh translator).
+    static func isMostlyLatin(_ text: String) -> Bool {
+        var letters = 0
+        var latin = 0
+        for scalar in text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+            letters += 1
+            if scalar.value < 0x250 { latin += 1 }
+        }
+        guard letters >= 3 else { return false }
+        return Double(latin) / Double(letters) > 0.85
+    }
+}
+
+/// Lightweight HTML-to-text cleanup shared by the trending scraper and README renderer.
+enum GBHTMLText {
+    private static let tagRegex = try? NSRegularExpression(pattern: "<[^>]+>", options: [])
+    private static let whitespaceRegex = try? NSRegularExpression(pattern: "\\s+", options: [])
+
+    static func replace(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let regex else { return text }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
+    }
+
+    static func stripTags(_ text: String) -> String {
+        replace(tagRegex, in: text, with: "")
+    }
+
+    static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var output = text
+        let table: [(String, String)] = [
+            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""),
+            ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&#x2F;", "/"),
+            ("&mdash;", "—"), ("&ndash;", "–"), ("&hellip;", "…"), ("&copy;", "©"),
+            ("&amp;", "&")
+        ]
+        for (entity, replacement) in table {
+            output = output.replacingOccurrences(of: entity, with: replacement)
+        }
+        return output
+    }
+
+    static func collapseWhitespace(_ text: String) -> String {
+        replace(whitespaceRegex, in: text, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func clean(_ text: String) -> String {
+        collapseWhitespace(decodeEntities(stripTags(text)))
     }
 }
 

@@ -1,9 +1,16 @@
 import SwiftUI
 
-/// Screen 5: 仓库直达页 (`README / 源码 / 动态` + `main /` + `21 项` + `筛选本层文件` — 1:1 exact match to f_011.png)
+/// Screen 5: 仓库直达页 (`README / 源码 / 动态` — inline README images + system translation + live directory tree + Commits/Releases/Issues)
 struct RepoWorkspaceView: View {
     let project: RepoProject
     let initialTab: RepoWorkspaceTab
+
+    private enum ActivitySubTab: String, CaseIterable, Identifiable {
+        case commits = "提交"
+        case releases = "版本"
+        case issues = "议题"
+        var id: String { rawValue }
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: RepoWorkspaceTab
@@ -15,23 +22,40 @@ struct RepoWorkspaceView: View {
     @State private var folderFetchTask: Task<Void, Never>?
 
     @State private var readmeMarkdown: String
+    @State private var readmeBaseURL: String
     @State private var isLoadingReadme = false
+    @State private var readmeError: String?
+    @State private var showingReadmeTranslate = false
+
+    @State private var activitySubTab: ActivitySubTab = .commits
     @State private var commits: [RepoCommitEvent]
     @State private var isLoadingCommits = false
+    @State private var commitsError: String?
+
+    @State private var releases: [GitHubReleaseItem] = []
+    @State private var isLoadingReleases = false
+    @State private var hasLoadedReleases = false
+    @State private var releasesError: String?
+
+    @State private var issues: [GitHubIssueItem] = []
+    @State private var isLoadingIssues = false
+    @State private var hasLoadedIssues = false
+    @State private var issuesError: String?
 
     init(project: RepoProject, initialTab: RepoWorkspaceTab = .source) {
         self.project = project
         self.initialTab = initialTab
         _selectedTab = State(initialValue: initialTab)
         _readmeMarkdown = State(initialValue: project.seedReadmeMarkdown)
+        _readmeBaseURL = State(initialValue: "https://raw.githubusercontent.com/\(project.owner)/\(project.name)/HEAD/")
         _commits = State(initialValue: project.seedCommits)
 
         let sortedRoot = Self.sortNodes(project.seedRootFiles)
-        _directoryStack = State(initialValue: [(title: project.defaultBranch, path: "", nodes: sortedRoot)])
+        _directoryStack = State(initialValue: [(title: project.defaultBranchLabel, path: "", nodes: sortedRoot)])
     }
 
     private var currentLevel: (title: String, path: String, nodes: [RepoFileNode]) {
-        directoryStack.last ?? (title: project.defaultBranch, path: "", nodes: [])
+        directoryStack.last ?? (title: project.defaultBranchLabel, path: "", nodes: [])
     }
 
     private var filteredNodes: [RepoFileNode] {
@@ -48,6 +72,11 @@ struct RepoWorkspaceView: View {
             return "\(max(currentLevel.nodes.count, seedTotal)) 项"
         }
         return "\(filteredNodes.count) 项"
+    }
+
+    private var readmePlainTextForTranslation: String {
+        let stripped = GBHTMLText.clean(readmeMarkdown)
+        return String(stripped.prefix(4000))
     }
 
     var body: some View {
@@ -69,7 +98,7 @@ struct RepoWorkspaceView: View {
             case .readme:
                 readmeSection
             case .activity:
-                activityCommitsSection
+                activitySection
             }
         }
         .background(GBTheme.cardSurface)
@@ -77,15 +106,19 @@ struct RepoWorkspaceView: View {
         .gbNavigationDestination(item: $selectedFileNode) { fileNode in
             SourceFileReaderView(project: project, fileNode: fileNode)
         }
+        .modifier(GBTranslatePresentationModifier(isPresented: $showingReadmeTranslate, text: readmePlainTextForTranslation))
         .onDisappear {
             folderFetchTask?.cancel()
         }
         .task(id: project.id) {
-            await loadInitialRemoteDataIfNeeded()
+            await loadInitialRemoteData()
+        }
+        .onChange(of: activitySubTab) { nextSubTab in
+            Task { await loadActivitySubTabIfNeeded(nextSubTab) }
         }
     }
 
-    // MARK: - Top Bar (`<` Soft Circle Button + Centered Bold Repo Name `localsend`)
+    // MARK: - Top Bar
 
     private var workspaceTopBar: some View {
         HStack {
@@ -112,10 +145,16 @@ struct RepoWorkspaceView: View {
 
             Spacer()
 
-            Text(project.name)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(GBTheme.primaryText)
-                .lineLimit(1)
+            VStack(spacing: 1) {
+                Text(project.name)
+                    .font(.system(size: 16.5, weight: .bold))
+                    .foregroundStyle(GBTheme.primaryText)
+                    .lineLimit(1)
+                Text(project.owner)
+                    .font(.system(size: 11))
+                    .foregroundStyle(GBTheme.secondaryText)
+                    .lineLimit(1)
+            }
 
             Spacer()
 
@@ -124,22 +163,21 @@ struct RepoWorkspaceView: View {
                     Image(systemName: "safari")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(GBTheme.secondaryText)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("在浏览器打开 GitHub 仓库")
             } else {
-                Color.clear.frame(width: 36, height: 36)
+                Color.clear.frame(width: 44, height: 44)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
     }
 
-    // MARK: - `源码` Directory Tree Section (Exact Match to f_011.png)
+    // MARK: - `源码` Directory Tree Section
 
     private var sourceTreeSection: some View {
         VStack(spacing: 0) {
-            // Branch + Breadcrumb + Item Count (`⑂ main /` ... `21 项`)
             HStack(spacing: 6) {
                 Image(systemName: "tuningfork")
                     .font(.system(size: 12, weight: .semibold))
@@ -170,8 +208,7 @@ struct RepoWorkspaceView: View {
                 Spacer(minLength: 8)
 
                 if isLoadingFolder {
-                    ProgressView()
-                        .scaleEffect(0.75)
+                    ProgressView().scaleEffect(0.75)
                 }
 
                 Text(displayedCountText)
@@ -181,7 +218,6 @@ struct RepoWorkspaceView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
 
-            // Filter Bar (`筛选本层文件`)
             HStack(spacing: 8) {
                 TextField("筛选本层文件", text: $fileFilterText)
                     .font(.system(size: 14))
@@ -205,17 +241,26 @@ struct RepoWorkspaceView: View {
             .padding(.bottom, 8)
 
             if let hint = folderErrorHint {
-                Text(hint)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(GBTheme.secondaryText)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
+                FeedNoticeBannerView(message: hint, isError: true) {
+                    let currentIdx = max(0, directoryStack.count - 1)
+                    let currentPath = currentLevel.path
+                    Task { await fetchLiveFolder(path: currentPath, stackIndex: currentIdx) }
+                }
+                .padding(.bottom, 6)
             }
 
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if filteredNodes.isEmpty && !isLoadingFolder {
-                        Text(fileFilterText.isEmpty ? "正在连接 GitHub 获取目录结构，或当前目录为空" : "未找到匹配「\(fileFilterText)」的文件")
+                    if filteredNodes.isEmpty && isLoadingFolder {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在从 GitHub 读取目录结构...")
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(GBTheme.secondaryText)
+                        }
+                        .padding(.top, 52)
+                    } else if filteredNodes.isEmpty {
+                        Text(fileFilterText.isEmpty ? "当前目录暂无文件" : "未找到匹配「\(fileFilterText)」的文件")
                             .font(.system(size: 13.5))
                             .foregroundStyle(GBTheme.secondaryText)
                             .padding(.top, 48)
@@ -272,45 +317,112 @@ struct RepoWorkspaceView: View {
         }
     }
 
-    // MARK: - `README` Section
+    // MARK: - `README` Section (Inline Images + System Translation)
 
     private var readmeSection: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if isLoadingReadme {
-                    HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    if isLoadingReadme {
                         ProgressView().scaleEffect(0.8)
                         Text("正在同步最新 README.md...")
                             .font(.system(size: 12.5))
                             .foregroundStyle(GBTheme.secondaryText)
+                    } else {
+                        Text("README.md")
+                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(GBTheme.secondaryText)
+                    }
+
+                    Spacer()
+
+                    if GBSystemTranslation.isPresentationAvailable && !readmeMarkdown.isEmpty {
+                        Button {
+                            GBHaptics.selection()
+                            showingReadmeTranslate = true
+                        } label: {
+                            Label("系统翻译", systemImage: "translate")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(GBTheme.topicBlue)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(GBTheme.topicBlue.opacity(0.11)))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                MarkdownDocumentView(markdown: readmeMarkdown)
+
+                if let err = readmeError {
+                    FeedNoticeBannerView(message: err, isError: true) {
+                        Task { await loadLiveReadme() }
+                    }
+                }
+
+                MarkdownDocumentView(
+                    markdown: readmeMarkdown,
+                    baseURL: readmeBaseURL,
+                    owner: project.owner,
+                    repo: project.name
+                )
             }
             .padding(16)
         }
+        .refreshable {
+            await loadLiveReadme()
+        }
     }
 
-    // MARK: - `动态` Recent Commits Section
+    // MARK: - `动态` Section (Commits / Releases / Issues)
 
-    private var activityCommitsSection: some View {
+    private var activitySection: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach(ActivitySubTab.allCases) { sub in
+                    let active = (activitySubTab == sub)
+                    Button {
+                        GBHaptics.selection()
+                        activitySubTab = sub
+                    } label: {
+                        Text(sub.rawValue)
+                            .font(.system(size: 13, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? .white : GBTheme.secondaryText)
+                            .padding(.horizontal, 14)
+                            .frame(height: 30)
+                            .background(Capsule().fill(active ? GBTheme.brandRed : GBTheme.pillTrack))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("activity_subtab_\(sub.rawValue)")
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider().overlay(GBTheme.hairline)
+
+            switch activitySubTab {
+            case .commits:
+                commitsListView
+            case .releases:
+                releasesListView
+            case .issues:
+                issuesListView
+            }
+        }
+    }
+
+    private var commitsListView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if isLoadingCommits && commits.isEmpty {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在拉取最近提交记录...")
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(GBTheme.secondaryText)
+                if let err = commitsError, commits.isEmpty {
+                    FeedNoticeBannerView(message: err, isError: true) {
+                        Task { await loadLiveCommits() }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 48)
+                    .padding(.top, 12)
+                } else if isLoadingCommits && commits.isEmpty {
+                    loadingRow("正在拉取最近提交记录...")
                 } else if commits.isEmpty {
-                    Text("暂无最近提交动态")
-                        .font(.system(size: 14))
-                        .foregroundStyle(GBTheme.secondaryText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 48)
+                    emptyRow("暂无最近提交动态")
                 } else {
                     ForEach(commits) { commit in
                         VStack(alignment: .leading, spacing: 7) {
@@ -355,9 +467,168 @@ struct RepoWorkspaceView: View {
                 }
             }
         }
+        .refreshable { await loadLiveCommits() }
     }
 
-    // MARK: - Actions & Live GitHub Upgrades
+    private var releasesListView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let err = releasesError {
+                    FeedNoticeBannerView(message: err, isError: true) {
+                        Task { await loadLiveReleases(force: true) }
+                    }
+                    .padding(.top, 12)
+                } else if isLoadingReleases && releases.isEmpty {
+                    loadingRow("正在获取 Release 版本记录...")
+                } else if releases.isEmpty {
+                    emptyRow("该仓库暂无公开 Release 版本")
+                } else {
+                    ForEach(releases) { release in
+                        let releaseContent = VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 8) {
+                                Text(release.tag_name)
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(GBTheme.brandRed)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(GBTheme.brandRed.opacity(0.12)))
+
+                                if release.prerelease == true {
+                                    Text("Pre-release")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(.orange)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(Capsule().fill(Color.orange.opacity(0.13)))
+                                }
+
+                                Spacer()
+
+                                if let published = GBFormatters.relativeTime(fromISO: release.published_at) {
+                                    Text(published)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(GBTheme.tertiaryText)
+                                }
+                            }
+
+                            if let title = release.name, !title.isEmpty, title != release.tag_name {
+                                Text(title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(GBTheme.primaryText)
+                            }
+
+                            if let body = release.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(GBHTMLText.clean(body))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(GBTheme.secondaryText)
+                                    .lineLimit(4)
+                                    .lineSpacing(2)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let url = URL(string: release.html_url) {
+                            Link(destination: url) { releaseContent }
+                                .buttonStyle(.plain)
+                        } else {
+                            releaseContent
+                        }
+
+                        Divider().overlay(GBTheme.hairline).padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .refreshable { await loadLiveReleases(force: true) }
+    }
+
+    private var issuesListView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let err = issuesError {
+                    FeedNoticeBannerView(message: err, isError: true) {
+                        Task { await loadLiveIssues(force: true) }
+                    }
+                    .padding(.top, 12)
+                } else if isLoadingIssues && issues.isEmpty {
+                    loadingRow("正在获取开放议题（Issues）...")
+                } else if issues.isEmpty {
+                    emptyRow("当前暂无开放中的 Issues")
+                } else {
+                    ForEach(issues) { issue in
+                        let row = VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "smallcircle.filled.circle")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.green)
+                                Text("#\(issue.number)")
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(GBTheme.secondaryText)
+                                Spacer()
+                                if issue.comments > 0 {
+                                    Label("\(issue.comments)", systemImage: "bubble.right")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(GBTheme.tertiaryText)
+                                }
+                                if let rel = GBFormatters.relativeTime(fromISO: issue.created_at) {
+                                    Text(rel)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(GBTheme.tertiaryText)
+                                }
+                            }
+
+                            Text(issue.title)
+                                .font(.system(size: 14.5, weight: .medium))
+                                .foregroundStyle(GBTheme.primaryText)
+                                .lineLimit(2)
+
+                            if let author = issue.user?.login {
+                                Text("发起者：@\(author)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(GBTheme.secondaryText)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let url = URL(string: issue.html_url) {
+                            Link(destination: url) { row }
+                                .buttonStyle(.plain)
+                        } else {
+                            row
+                        }
+
+                        Divider().overlay(GBTheme.hairline).padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .refreshable { await loadLiveIssues(force: true) }
+    }
+
+    private func loadingRow(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+            Text(text)
+                .font(.system(size: 13.5))
+                .foregroundStyle(GBTheme.secondaryText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 52)
+    }
+
+    private func emptyRow(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 14))
+            .foregroundStyle(GBTheme.secondaryText)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 52)
+    }
+
+    // MARK: - Actions & Live GitHub Loaders
 
     private func handleTapFileNode(_ node: RepoFileNode) {
         GBHaptics.selection()
@@ -375,28 +646,101 @@ struct RepoWorkspaceView: View {
         }
     }
 
-    private func loadInitialRemoteDataIfNeeded() async {
-        // Attempt silent live upgrades for root folder (if empty), README, and Commits
+    private func loadInitialRemoteData() async {
         if directoryStack.first?.nodes.isEmpty == true {
             await fetchLiveFolder(path: "", stackIndex: 0)
         }
+        async let readmeTask: Void = loadLiveReadme()
+        async let commitsTask: Void = loadLiveCommits()
+        _ = await (readmeTask, commitsTask)
+    }
 
+    private func loadLiveReadme() async {
         isLoadingReadme = true
-        if let liveMD = try? await GitHubAPIService.shared.fetchReadmeMarkdown(owner: project.owner, repo: project.name),
-           !liveMD.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            readmeMarkdown = liveMD
+        readmeError = nil
+        do {
+            let doc = try await GitHubAPIService.shared.fetchReadme(owner: project.owner, repo: project.name)
+            if !Task.isCancelled && !doc.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                readmeMarkdown = doc.markdown
+                readmeBaseURL = doc.baseURL
+            }
+        } catch is CancellationError {
+            // Ignored
+        } catch {
+            if !Task.isCancelled && readmeMarkdown.count < 160 {
+                readmeError = error.localizedDescription
+            }
         }
-        isLoadingReadme = false
+        if !Task.isCancelled { isLoadingReadme = false }
+    }
 
+    private func loadLiveCommits() async {
         isLoadingCommits = true
-        if let liveCommits = try? await GitHubAPIService.shared.fetchRecentCommits(
-            owner: project.owner,
-            repo: project.name,
-            branch: project.defaultBranch
-        ), !liveCommits.isEmpty {
-            commits = liveCommits
+        commitsError = nil
+        do {
+            let liveCommits = try await GitHubAPIService.shared.fetchRecentCommits(
+                owner: project.owner,
+                repo: project.name,
+                branch: project.defaultBranch
+            )
+            if !Task.isCancelled && !liveCommits.isEmpty {
+                commits = liveCommits
+            }
+        } catch is CancellationError {
+            // Ignored
+        } catch {
+            if !Task.isCancelled && commits.isEmpty {
+                commitsError = error.localizedDescription
+            }
         }
-        isLoadingCommits = false
+        if !Task.isCancelled { isLoadingCommits = false }
+    }
+
+    private func loadActivitySubTabIfNeeded(_ subTab: ActivitySubTab) async {
+        switch subTab {
+        case .commits:
+            if commits.isEmpty { await loadLiveCommits() }
+        case .releases:
+            await loadLiveReleases(force: false)
+        case .issues:
+            await loadLiveIssues(force: false)
+        }
+    }
+
+    private func loadLiveReleases(force: Bool) async {
+        if hasLoadedReleases && !force { return }
+        isLoadingReleases = true
+        releasesError = nil
+        do {
+            let fetched = try await GitHubAPIService.shared.fetchReleases(owner: project.owner, repo: project.name)
+            if !Task.isCancelled {
+                releases = fetched
+                hasLoadedReleases = true
+            }
+        } catch is CancellationError {
+            // Ignored
+        } catch {
+            if !Task.isCancelled { releasesError = error.localizedDescription }
+        }
+        if !Task.isCancelled { isLoadingReleases = false }
+    }
+
+    private func loadLiveIssues(force: Bool) async {
+        if hasLoadedIssues && !force { return }
+        isLoadingIssues = true
+        issuesError = nil
+        do {
+            let fetched = try await GitHubAPIService.shared.fetchOpenIssues(owner: project.owner, repo: project.name)
+            if !Task.isCancelled {
+                issues = fetched
+                hasLoadedIssues = true
+            }
+        } catch is CancellationError {
+            // Ignored
+        } catch {
+            if !Task.isCancelled { issuesError = error.localizedDescription }
+        }
+        if !Task.isCancelled { isLoadingIssues = false }
     }
 
     private func fetchLiveFolder(path: String, stackIndex: Int) async {
@@ -409,15 +753,17 @@ struct RepoWorkspaceView: View {
                 branch: project.defaultBranch,
                 subPath: path
             )
-            if directoryStack.indices.contains(stackIndex), directoryStack[stackIndex].path == path {
+            if !Task.isCancelled, directoryStack.indices.contains(stackIndex), directoryStack[stackIndex].path == path {
                 directoryStack[stackIndex].nodes = liveNodes
             }
+        } catch is CancellationError {
+            // Ignored
         } catch {
-            if directoryStack.indices.contains(stackIndex), directoryStack[stackIndex].nodes.isEmpty {
-                folderErrorHint = "离线模式：该子目录需联网访问 GitHub Contents API"
+            if !Task.isCancelled, directoryStack.indices.contains(stackIndex), directoryStack[stackIndex].nodes.isEmpty {
+                folderErrorHint = error.localizedDescription
             }
         }
-        isLoadingFolder = false
+        if !Task.isCancelled { isLoadingFolder = false }
     }
 
     private static func sortNodes(_ raw: [RepoFileNode]) -> [RepoFileNode] {

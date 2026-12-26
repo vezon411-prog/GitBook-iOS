@@ -4,6 +4,7 @@ import SwiftUI
 struct GitBookApp: App {
     @StateObject private var catalog = CatalogCoordinator()
     @StateObject private var engagement = UserEngagementStore()
+    @StateObject private var translator = TranslationCenter()
 
     init() {
         GBTheme.configureSystemBarsOnce()
@@ -21,8 +22,12 @@ struct GitBookApp: App {
         WindowGroup {
             RootTabShellView(
                 catalog: catalog,
-                engagement: engagement
+                engagement: engagement,
+                translator: translator
             )
+            .background {
+                TranslationHostView(center: translator)
+            }
             .preferredColorScheme(preferredColorScheme)
         }
     }

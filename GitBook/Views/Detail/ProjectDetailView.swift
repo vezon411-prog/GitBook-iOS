@@ -1,11 +1,13 @@
 import SwiftUI
+import UIKit
 
-/// Screen 4: 项目详情页 ("先看效果图再读代码" — 1:1 exact match to f_016.png)
+/// Screen 4: 项目详情页 ("先看效果图再读代码" — live README gallery, on-device translation, metadata hydration & developer actions)
 struct ProjectDetailView: View {
     let projectID: String
     let fallbackProject: RepoProject
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @ObservedObject var translator: TranslationCenter
     var onTapHashtag: ((String) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -14,6 +16,9 @@ struct ProjectDetailView: View {
     @State private var showingCommentComposer = false
     @State private var draftCommentText: String = ""
     @State private var workspaceRoute: WorkspaceRoute?
+    @State private var readmeGalleryURLs: [String] = []
+    @State private var showOriginalEnglish: Bool = false
+    @State private var copiedCloneToast: Bool = false
 
     private struct WorkspaceRoute: Identifiable, Hashable {
         let id = UUID()
@@ -24,12 +29,43 @@ struct ProjectDetailView: View {
         catalog.project(for: projectID) ?? fallbackProject
     }
 
+    private var activeGalleryURLs: [String] {
+        if !readmeGalleryURLs.isEmpty {
+            return readmeGalleryURLs
+        }
+        if project.posterPreset == .dynamicPastel, let og = project.openGraphImageURL, !og.isEmpty {
+            return [og]
+        }
+        return []
+    }
+
+    private var heroSlideCount: Int {
+        if !activeGalleryURLs.isEmpty {
+            return activeGalleryURLs.count
+        }
+        return max(1, project.screenshots.count)
+    }
+
     var body: some View {
         let isFollowed = engagement.isFollowingOwner(project.owner)
         let isLiked = engagement.isLiked(project.id)
         let isBookmarked = engagement.isBookmarked(project.id)
         let isStarred = engagement.isGitHubStarred(project.id)
         let comments = engagement.mergedComments(for: project)
+        let translatedZh = translator.translatedDescription(for: project)
+        let displayHeadline = showOriginalEnglish ? project.chineseHeadline : translator.displayHeadline(for: project)
+        let displayBody: String = {
+            if project.hasChineseEditorial {
+                return project.chineseEditorial
+            }
+            if !showOriginalEnglish, let zh = translatedZh, !zh.isEmpty {
+                return zh
+            }
+            if !project.englishDescription.isEmpty {
+                return project.englishDescription
+            }
+            return project.chineseEditorial
+        }()
 
         VStack(spacing: 0) {
             detailTopBar(isFollowed: isFollowed)
@@ -41,29 +77,70 @@ struct ProjectDetailView: View {
                         heroScreenshotSection
 
                         VStack(alignment: .leading, spacing: 14) {
-                            // Bold Chinese Editorial Headline
-                            Text(project.chineseHeadline)
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundStyle(GBTheme.primaryText)
-                                .lineSpacing(3)
+                            // Headline + Optional Translation Toggle Pill
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(displayHeadline)
+                                        .font(.system(size: 19, weight: .bold))
+                                        .foregroundStyle(GBTheme.primaryText)
+                                        .lineSpacing(3)
+                                    Spacer(minLength: 4)
+                                }
 
-                            // Curated Chinese Editorial Body
-                            Text(project.chineseEditorial)
-                                .font(.system(size: 15.5, weight: .regular))
-                                .foregroundStyle(GBTheme.primaryText.opacity(0.9))
-                                .lineSpacing(5)
-
-                            // Wrapping Blue Hashtags (`#AI #苹果 #设计 ...`)
-                            HashtagWrappingView(tags: project.hashtags) { tappedTag in
-                                onTapHashtag?(tappedTag)
+                                if let trend = project.starsTodayText, !trend.isEmpty {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "flame.fill")
+                                            .font(.system(size: 11, weight: .bold))
+                                        Text("GitHub 热榜飙升 · \(trend)")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(GBTheme.brandRed)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(GBTheme.brandRed.opacity(0.11)))
+                                }
                             }
 
-                            // Technical Metadata Strip (`</> Swift · GPL-3.0 · ⑂ 363`)
+                            // Editorial or Translated Description + Bilingual Switch
+                            if !displayBody.isEmpty && displayBody != displayHeadline {
+                                Text(displayBody)
+                                    .font(.system(size: 15.5, weight: .regular))
+                                    .foregroundStyle(GBTheme.primaryText.opacity(0.9))
+                                    .lineSpacing(5)
+                            }
+
+                            if translatedZh != nil && !project.hasChineseEditorial {
+                                Button {
+                                    GBHaptics.selection()
+                                    showOriginalEnglish.toggle()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "translate")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                        Text(showOriginalEnglish ? "已切换为英文原文 · 点击查看中文译文" : "已由端侧翻译为中文 · 查看英文原文")
+                                            .font(.system(size: 12, weight: .medium))
+                                    }
+                                    .foregroundStyle(GBTheme.topicBlue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            // Wrapping Blue Hashtags
+                            if !project.hashtags.isEmpty {
+                                HashtagWrappingView(tags: project.hashtags) { tappedTag in
+                                    onTapHashtag?(tappedTag)
+                                }
+                            }
+
+                            // Rich Technical Metadata Strip (Language · License · Forks · Issues · Last Push)
                             technicalMetadataStrip
 
-                            // GitHub Star Action Card (`GitHub Star   ☆ 8.0k`)
+                            // GitHub Star Action Card
                             githubStarCard(isStarred: isStarred)
                                 .padding(.top, 2)
+
+                            // Developer Quick Actions (Copy git clone · Homepage · GitHub Web)
+                            developerQuickActionsRow
 
                             // Two Direct Action Rows (`</> 浏览源码与动态 >` & `📖 阅读 README >`)
                             VStack(spacing: 0) {
@@ -80,6 +157,9 @@ struct ProjectDetailView: View {
                                             .font(.system(size: 15.5, weight: .semibold))
                                             .foregroundStyle(GBTheme.primaryText)
                                         Spacer()
+                                        Text(project.defaultBranchLabel)
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(GBTheme.tertiaryText)
                                         Image(systemName: "chevron.right")
                                             .font(.system(size: 13, weight: .medium))
                                             .foregroundStyle(GBTheme.tertiaryText)
@@ -120,7 +200,6 @@ struct ProjectDetailView: View {
                             Divider().overlay(GBTheme.hairline)
                                 .padding(.vertical, 6)
 
-                            // Discussion Section
                             commentsSection(comments: comments)
                                 .id("comments_anchor")
                         }
@@ -153,15 +232,32 @@ struct ProjectDetailView: View {
             )
         }
         .fullScreenCover(isPresented: $showingLightbox) {
-            ScreenshotLightboxView(project: project, slideIndex: currentSlideIndex)
+            ScreenshotLightboxView(
+                project: project,
+                initialIndex: currentSlideIndex,
+                galleryURLs: activeGalleryURLs
+            )
         }
         .sheet(isPresented: $showingCommentComposer) {
             commentComposerSheet
                 .presentationDetents([.height(230)])
         }
+        .task(id: project.id) {
+            translator.request(project)
+            async let hydrateTask: Void = catalog.hydrateRepositoryIfNeeded(project)
+            async let mediaTask = ReadmeMediaResolver.shared.media(for: project)
+            _ = await hydrateTask
+            let media = await mediaTask
+            if !Task.isCancelled && !media.gallery.isEmpty {
+                readmeGalleryURLs = Array(media.gallery.prefix(8))
+                if currentSlideIndex >= readmeGalleryURLs.count {
+                    currentSlideIndex = 0
+                }
+            }
+        }
     }
 
-    // MARK: - Detail Top Bar (`< [Avatar] MochiDiffusion` ... `关注作者` + Share)
+    // MARK: - Detail Top Bar
 
     private func detailTopBar(isFollowed: Bool) -> some View {
         HStack(spacing: 10) {
@@ -180,10 +276,16 @@ struct ProjectDetailView: View {
 
             OwnerMiniAvatarView(owner: project.owner, avatarURL: project.ownerAvatarURL, size: 28)
 
-            Text(project.name)
-                .font(.system(size: 15.5, weight: .bold))
-                .foregroundStyle(GBTheme.primaryText)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(project.name)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(GBTheme.primaryText)
+                    .lineLimit(1)
+                Text(project.owner)
+                    .font(.system(size: 11))
+                    .foregroundStyle(GBTheme.secondaryText)
+                    .lineLimit(1)
+            }
 
             Spacer(minLength: 6)
 
@@ -208,7 +310,7 @@ struct ProjectDetailView: View {
                 ShareLink(
                     item: shareURL,
                     subject: Text(project.fullName),
-                    message: Text("\(project.chineseHeadline) — \(project.githubWebURL)")
+                    message: Text("\(translator.displayHeadline(for: project)) — \(project.githubWebURL)")
                 ) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 17, weight: .medium))
@@ -224,67 +326,159 @@ struct ProjectDetailView: View {
         .background(GBTheme.cardSurface)
     }
 
-    // MARK: - Hero Screenshot Showcase + Zoom Expand Button
+    // MARK: - Hero Screenshot Gallery + Zoom Expand Button
 
     private var heroScreenshotSection: some View {
-        let slideCount = max(1, project.screenshots.count)
-        return ZStack(alignment: .bottomTrailing) {
+        let count = heroSlideCount
+        let remoteURLs = activeGalleryURLs
+
+        return ZStack {
             TabView(selection: $currentSlideIndex) {
-                ForEach(0..<slideCount, id: \.self) { idx in
+                ForEach(0..<count, id: \.self) { idx in
+                    let remoteURL = remoteURLs.indices.contains(idx) ? remoteURLs[idx] : nil
                     Button {
                         GBHaptics.selection()
                         showingLightbox = true
                     } label: {
-                        ProjectHeroShowcaseCanvas(project: project, slideIndex: idx)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ProjectHeroShowcaseCanvas(
+                            project: project,
+                            slideIndex: idx,
+                            remoteImageURL: remoteURL
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .buttonStyle(.plain)
                     .tag(idx)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: slideCount > 1 ? .automatic : .never))
-            .frame(height: 245)
+            .tabViewStyle(.page(indexDisplayMode: count > 1 ? .automatic : .never))
+            .frame(height: 250)
 
-            Button {
-                GBHaptics.selection()
-                showingLightbox = true
-            } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.black.opacity(0.55)))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                    .padding(7)
+            VStack {
+                if count > 1 {
+                    HStack {
+                        Spacer()
+                        Text("\(min(currentSlideIndex + 1, count)) / \(count)")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(Color.black.opacity(0.52)))
+                            .padding(10)
+                    }
+                }
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        GBHaptics.selection()
+                        showingLightbox = true
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.black.opacity(0.55)))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .padding(7)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("全屏放大项目截图")
+                    .accessibilityHint("打开支持双指捏合缩放的全屏大图预览")
+                    .accessibilityIdentifier("detail_zoom_screenshot_btn")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("全屏放大项目截图")
-            .accessibilityHint("打开支持双指捏合缩放的全屏大图预览")
-            .accessibilityIdentifier("detail_zoom_screenshot_btn")
         }
     }
 
     private var technicalMetadataStrip: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 11, weight: .medium))
-                Text(project.language)
+        let updatedText = GBFormatters.relativeTime(fromISO: project.pushedAtISO ?? project.updatedAtISO)
+        return FlowWrapLayout(horizontalSpacing: 14, verticalSpacing: 6) {
+            if !project.language.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(project.language)
+                }
             }
-            HStack(spacing: 4) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 11, weight: .medium))
-                Text(project.license)
+            if !project.license.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.plaintext")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(project.license)
+                }
             }
             HStack(spacing: 4) {
                 Image(systemName: "tuningfork")
                     .font(.system(size: 11, weight: .medium))
-                Text("\(project.forks)")
+                Text(GBFormatters.groupedNumber(project.forks))
+            }
+            if let issues = project.openIssuesCount {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("\(GBFormatters.groupedNumber(issues)) 议题")
+                }
+            }
+            if let updatedText {
+                HStack(spacing: 4) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 11, weight: .medium))
+                    Text("\(updatedText)更新")
+                }
             }
         }
         .font(.system(size: 12.5, weight: .regular))
         .foregroundStyle(GBTheme.secondaryText)
+    }
+
+    private var developerQuickActionsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    UIPasteboard.general.string = "git clone \(project.githubWebURL).git"
+                    GBHaptics.success()
+                    copiedCloneToast = true
+                    Task {
+                        try? await Task.sleep(nanoseconds: 1_800_000_000)
+                        copiedCloneToast = false
+                    }
+                } label: {
+                    Label(copiedCloneToast ? "已复制 Clone 命令" : "复制 git clone", systemImage: copiedCloneToast ? "checkmark" : "terminal")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(copiedCloneToast ? Color.green : GBTheme.primaryText)
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .background(Capsule().fill(GBTheme.pillTrack))
+                }
+                .buttonStyle(.plain)
+
+                if let homepage = project.homepageURL,
+                   let url = URL(string: homepage.hasPrefix("http") ? homepage : "https://\(homepage)"),
+                   url.scheme?.lowercased() == "https" {
+                    Link(destination: url) {
+                        Label("项目官网", systemImage: "globe")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GBTheme.primaryText)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Capsule().fill(GBTheme.pillTrack))
+                    }
+                }
+
+                if let ghURL = URL(string: project.githubWebURL) {
+                    Link(destination: ghURL) {
+                        Label("在 GitHub 打开", systemImage: "arrow.up.right.square")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GBTheme.primaryText)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(Capsule().fill(GBTheme.pillTrack))
+                    }
+                }
+            }
+        }
     }
 
     private func githubStarCard(isStarred: Bool) -> some View {
@@ -366,7 +560,7 @@ struct ProjectDetailView: View {
         }
     }
 
-    // MARK: - Sticky Bottom Xiaohongshu Engagement Bar (`✎ 参与讨论...` + ❤️ + 🔖 + 💬 + 📤)
+    // MARK: - Sticky Bottom Xiaohongshu Engagement Bar
 
     private func bottomEngagementDock(
         isLiked: Bool,

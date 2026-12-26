@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Screen 1: 首页 (`关注 / 发现 / 最新` + `推荐 AI 效率 苹果 设计 影音 硬件 开发 +` + 双列小红书瀑布流)
+/// Screen 1: 首页 (`关注 / 发现 / 最新` + 频道条 + 真实 GitHub 实时无限瀑布流 + 下拉换一批)
 struct HomeFeedView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @ObservedObject var translator: TranslationCenter
     @Binding var selectedTopTab: HomeTopFeedTab
     @Binding var selectedChannel: DiscoveryChannel
     let onOpenSideMenu: () -> Void
@@ -12,7 +13,17 @@ struct HomeFeedView: View {
     @State private var showingChannelEditor = false
     @State private var selectedProject: RepoProject?
 
+    private var activeFeedKey: String {
+        catalog.homeFeedKey(
+            topTab: selectedTopTab,
+            channel: selectedChannel,
+            followedOwners: engagement.followedOwners
+        )
+    }
+
     var body: some View {
+        let feedKey = activeFeedKey
+        let state = catalog.feedState(for: feedKey)
         let projects = catalog.projectsForHome(
             topTab: selectedTopTab,
             channel: selectedChannel,
@@ -23,6 +34,8 @@ struct HomeFeedView: View {
             topNavigationBar
             if selectedTopTab == .discover {
                 channelSelectorStrip
+            } else if selectedTopTab == .following && !engagement.followedOwners.isEmpty {
+                followedOwnersStrip
             }
             Divider().overlay(GBTheme.hairline)
 
@@ -31,11 +44,32 @@ struct HomeFeedView: View {
                     activeLanguageFilterChip(lang)
                 }
 
-                if projects.isEmpty {
+                if let err = state.errorMessage {
+                    FeedNoticeBannerView(
+                        message: projects.isEmpty ? err : "\(err)（当前展示缓存内容）",
+                        isError: true,
+                        retryTitle: "重试"
+                    ) {
+                        Task {
+                            await catalog.refreshHome(
+                                topTab: selectedTopTab,
+                                channel: selectedChannel,
+                                engagement: engagement
+                            )
+                        }
+                    }
+                } else if let notice = state.statusNotice, !state.isRefreshing {
+                    FeedNoticeBannerView(message: notice, isError: false)
+                }
+
+                if projects.isEmpty && (state.isLoading || !state.hasLoadedLive) && !(selectedTopTab == .following && engagement.followedOwners.isEmpty) {
+                    WaterfallSkeletonGrid()
+                } else if projects.isEmpty {
                     emptyFeedPlaceholder
                 } else {
                     WaterfallMasonryGrid(
                         projects: projects,
+                        translator: translator,
                         isLikedProvider: { engagement.isLiked($0) },
                         onToggleLike: { proj in
                             engagement.toggleLike(for: proj.id, snapshot: proj)
@@ -43,23 +77,48 @@ struct HomeFeedView: View {
                         onSelectProject: { proj in
                             engagement.recordRecentView(proj.id, snapshot: proj)
                             selectedProject = proj
+                        },
+                        hasMore: state.hasMore,
+                        isLoadingMore: state.isLoadingMore,
+                        loadMoreError: state.errorMessage,
+                        onLoadMore: {
+                            Task {
+                                await catalog.loadMoreHome(
+                                    topTab: selectedTopTab,
+                                    channel: selectedChannel,
+                                    engagement: engagement
+                                )
+                            }
                         }
                     )
                 }
             }
             .background(GBTheme.canvasBackground)
             .refreshable {
-                await catalog.refreshLiveChannel(selectedChannel)
+                GBHaptics.impact(.light)
+                await catalog.refreshHome(
+                    topTab: selectedTopTab,
+                    channel: selectedChannel,
+                    engagement: engagement
+                )
             }
         }
         .background(GBTheme.cardSurface)
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: feedKey) {
+            await catalog.loadHomeIfNeeded(
+                topTab: selectedTopTab,
+                channel: selectedChannel,
+                engagement: engagement
+            )
+        }
         .gbNavigationDestination(item: $selectedProject) { proj in
             ProjectDetailView(
                 projectID: proj.id,
                 fallbackProject: proj,
                 catalog: catalog,
                 engagement: engagement,
+                translator: translator,
                 onTapHashtag: { tag in
                     onOpenSearch(tag)
                 }
@@ -92,10 +151,20 @@ struct HomeFeedView: View {
                 ForEach(HomeTopFeedTab.allCases) { tab in
                     let isSelected = (tab == selectedTopTab)
                     Button {
-                        guard selectedTopTab != tab else { return }
-                        GBHaptics.selection()
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                            selectedTopTab = tab
+                        if selectedTopTab == tab {
+                            GBHaptics.impact(.light)
+                            Task {
+                                await catalog.refreshHome(
+                                    topTab: selectedTopTab,
+                                    channel: selectedChannel,
+                                    engagement: engagement
+                                )
+                            }
+                        } else {
+                            GBHaptics.selection()
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                                selectedTopTab = tab
+                            }
                         }
                     } label: {
                         VStack(spacing: 5) {
@@ -143,10 +212,21 @@ struct HomeFeedView: View {
                     ForEach(engagement.activeChannels) { channel in
                         let active = (channel == selectedChannel)
                         Button {
-                            guard selectedChannel != channel else { return }
-                            GBHaptics.selection()
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                selectedChannel = channel
+                            if selectedChannel == channel {
+                                // Re-tapping active channel acts as one-tap "换一批"
+                                GBHaptics.impact(.light)
+                                Task {
+                                    await catalog.refreshHome(
+                                        topTab: .discover,
+                                        channel: channel,
+                                        engagement: engagement
+                                    )
+                                }
+                            } else {
+                                GBHaptics.selection()
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    selectedChannel = channel
+                                }
                             }
                         } label: {
                             Text(channel.rawValue)
@@ -181,6 +261,31 @@ struct HomeFeedView: View {
         .background(GBTheme.cardSurface)
     }
 
+    private var followedOwnersStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(engagement.followedOwners).sorted(), id: \.self) { owner in
+                    HStack(spacing: 5) {
+                        OwnerMiniAvatarView(
+                            owner: owner,
+                            avatarURL: "https://avatars.githubusercontent.com/\(owner)?s=64",
+                            size: 18
+                        )
+                        Text("@\(owner)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(GBTheme.primaryText)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(GBTheme.pillTrack))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+        }
+        .background(GBTheme.cardSurface)
+    }
+
     private func activeLanguageFilterChip(_ lang: String) -> some View {
         HStack {
             Text("当前语言筛选：\(lang)")
@@ -188,6 +293,7 @@ struct HomeFeedView: View {
                 .foregroundStyle(GBTheme.secondaryText)
             Spacer()
             Button("清除") {
+                GBHaptics.selection()
                 catalog.selectedLanguageFilter = nil
             }
             .font(.system(size: 12.5, weight: .semibold))
@@ -205,26 +311,35 @@ struct HomeFeedView: View {
             Text(selectedTopTab == .following ? "还没有关注任何开源作者" : "当前筛选下暂无项目")
                 .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(GBTheme.primaryText)
-            Text(selectedTopTab == .following ? "在项目详情页右上角点「关注作者」，他们的作品会出现在这里" : "下拉可从 GitHub 实时拉取更多开源仓库")
+            Text(selectedTopTab == .following ? "在项目详情页右上角点「关注作者」，他们最新的 GitHub 作品会实时同步到这里" : "下拉或点击下方按钮，从 GitHub 重新拉取实时项目")
                 .font(.system(size: 13))
                 .foregroundStyle(GBTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 36)
 
-            if selectedTopTab == .following {
-                Button {
+            Button {
+                GBHaptics.selection()
+                if selectedTopTab == .following && engagement.followedOwners.isEmpty {
                     selectedTopTab = .discover
-                } label: {
-                    Text("去发现好项目")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 9)
-                        .background(Capsule().fill(GBTheme.brandRed))
+                } else {
+                    Task {
+                        await catalog.refreshHome(
+                            topTab: selectedTopTab,
+                            channel: selectedChannel,
+                            engagement: engagement
+                        )
+                    }
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 4)
+            } label: {
+                Text(selectedTopTab == .following && engagement.followedOwners.isEmpty ? "去发现好项目" : "重新拉取实时数据")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(GBTheme.brandRed))
             }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 72)

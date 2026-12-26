@@ -86,39 +86,17 @@ struct SubmitRepoSheet: View {
         defer { isFetching = false }
 
         var project: RepoProject
-        if let live = try? await GitHubAPIService.shared.fetchSingleRepository(owner: parsed.owner, repo: parsed.repo) {
-            project = live
-        } else {
-            // Graceful offline card creation so users can add repos even offline
-            project = RepoProject(
-                owner: parsed.owner,
-                name: parsed.repo,
-                chineseHeadline: "\(parsed.repo)：值得关注的开源仓库",
-                chineseEditorial: "来自 \(parsed.owner)/\(parsed.repo) 的自选收录开源项目。联网后点开可实时读取最新源码目录树、提交记录与完整 README。",
-                englishDescription: "",
-                stars: 100,
-                starsDelta1d: 5,
-                starsDelta3d: 15,
-                starsDelta7d: 40,
-                forks: 12,
-                language: "开源",
-                license: "MIT",
-                defaultBranch: "main",
-                hashtags: [selectedChannel.rawValue, parsed.repo],
-                channels: [.recommended, selectedChannel],
-                posterPreset: .dynamicPastel,
-                coverHeightRatio: 0.98,
-                ownerAvatarURL: nil,
-                openGraphImageURL: "https://opengraph.githubassets.com/1/\(parsed.owner)/\(parsed.repo)",
-                screenshots: [],
-                seedRootFiles: [],
-                seedTotalRootCount: nil,
-                seedReadmeMarkdown: "# \(parsed.repo)\n\n收录自 `\(parsed.owner)/\(parsed.repo)`。\n",
-                seedCommits: [],
-                seedComments: [],
-                updatedAtISO: "2026-12-21T00:00:00Z",
-                isLiveFetched: false
-            )
+        do {
+            project = try await GitHubAPIService.shared.fetchSingleRepository(owner: parsed.owner, repo: parsed.repo)
+        } catch let apiError as GitHubAPIError {
+            if case .httpError(let code) = apiError, code == 404 {
+                errorText = "GitHub 上未找到仓库 \(parsed.owner)/\(parsed.repo)（请检查拼写或仓库是否私有）"
+                return
+            }
+            // Graceful offline card creation when offline or rate-limited
+            project = makeOfflineCard(owner: parsed.owner, repo: parsed.repo)
+        } catch {
+            project = makeOfflineCard(owner: parsed.owner, repo: parsed.repo)
         }
 
         let trimmedHead = customHeadline.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -137,5 +115,37 @@ struct SubmitRepoSheet: View {
         catalog.mergeCustomProjects(engagement.customProjects)
         GBHaptics.success()
         dismiss()
+    }
+
+    private func makeOfflineCard(owner: String, repo: String) -> RepoProject {
+        RepoProject(
+            owner: owner,
+            name: repo,
+            chineseHeadline: "\(repo)：值得关注的开源仓库",
+            chineseEditorial: "来自 \(owner)/\(repo) 的自选收录开源项目。联网后点开可实时读取最新源码目录树、提交记录与完整 README。",
+            englishDescription: "",
+            stars: 0,
+            starsDelta1d: 0,
+            starsDelta3d: 0,
+            starsDelta7d: 0,
+            forks: 0,
+            language: "开源",
+            license: "",
+            defaultBranch: "",
+            hashtags: [selectedChannel.rawValue, repo],
+            channels: [.recommended, selectedChannel],
+            posterPreset: .dynamicPastel,
+            coverHeightRatio: 0.96,
+            ownerAvatarURL: "https://avatars.githubusercontent.com/\(owner)?s=96",
+            openGraphImageURL: "https://opengraph.githubassets.com/1/\(owner)/\(repo)",
+            screenshots: [],
+            seedRootFiles: [],
+            seedTotalRootCount: nil,
+            seedReadmeMarkdown: "# \(repo)\n\n收录自 `\(owner)/\(repo)`。\n",
+            seedCommits: [],
+            seedComments: [],
+            updatedAtISO: "\(GBDateQuery.daysAgo(0))T00:00:00Z",
+            isLiveFetched: false
+        )
     }
 }

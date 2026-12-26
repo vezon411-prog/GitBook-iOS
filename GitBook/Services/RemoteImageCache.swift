@@ -9,13 +9,14 @@ actor RemoteImageLoader {
 
     private let memoryCache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.countLimit = 140
-        c.totalCostLimit = 64 * 1024 * 1024
+        c.countLimit = 180
+        c.totalCostLimit = 96 * 1024 * 1024
         return c
     }()
 
     private var inFlightTasks: [String: Task<UIImage?, Never>] = [:]
     private let cacheDirectory: URL
+    private let session: URLSession
 
     init() {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -23,14 +24,23 @@ actor RemoteImageLoader {
         let dir = base.appendingPathComponent("GitBookImageCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.cacheDirectory = dir
+
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 12
+        cfg.timeoutIntervalForResource = 25
+        cfg.httpMaximumConnectionsPerHost = 6
+        cfg.requestCachePolicy = .returnCacheDataElseLoad
+        self.session = URLSession(configuration: cfg)
     }
 
-    func cachedMemoryImage(for urlString: String) -> UIImage? {
-        memoryCache.object(forKey: urlString as NSString)
+    func cachedMemoryImage(for urlString: String, maxPixelDimension: CGFloat = 720) -> UIImage? {
+        memoryCache.object(forKey: "\(urlString)#\(Int(maxPixelDimension))" as NSString)
     }
 
     func clearAll() {
         memoryCache.removeAllObjects()
+        inFlightTasks.values.forEach { $0.cancel() }
+        inFlightTasks.removeAll()
         try? FileManager.default.removeItem(at: cacheDirectory)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
     }
@@ -52,8 +62,10 @@ actor RemoteImageLoader {
         }
 
         let diskURL = diskFileURL(for: cacheKey)
+        let sessionRef = session
         let task = Task<UIImage?, Never> {
             if let diskData = try? Data(contentsOf: diskURL),
+               diskData.count >= 64,
                let decoded = Self.downsample(data: diskData, maxDimension: maxPixelDimension) {
                 return decoded
             }
@@ -61,11 +73,14 @@ actor RemoteImageLoader {
             var req = URLRequest(url: url)
             req.timeoutInterval = 12
             req.cachePolicy = .returnCacheDataElseLoad
+            req.setValue("GitBook-iOS-Discovery/1.1", forHTTPHeaderField: "User-Agent")
+            req.setValue("image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8", forHTTPHeaderField: "Accept")
 
-            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+            guard let (data, resp) = try? await sessionRef.data(for: req),
                   let http = resp as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
-                  data.count <= 8 * 1024 * 1024,
+                  data.count >= 64,
+                  data.count <= 10 * 1024 * 1024,
                   let decoded = Self.downsample(data: data, maxDimension: maxPixelDimension) else {
                 return nil
             }
@@ -83,6 +98,17 @@ actor RemoteImageLoader {
             memoryCache.setObject(img, forKey: cacheKey as NSString, cost: cost)
         }
         return result
+    }
+
+    /// Tries candidate URLs in priority order and returns the first image that downloads & decodes cleanly.
+    func loadFirstAvailableImage(from candidates: [String], maxPixelDimension: CGFloat = 720) async -> UIImage? {
+        for candidate in candidates where !candidate.isEmpty {
+            if Task.isCancelled { return nil }
+            if let image = await loadImage(from: candidate, maxPixelDimension: maxPixelDimension) {
+                return image
+            }
+        }
+        return nil
     }
 
     private func diskFileURL(for key: String) -> URL {
@@ -105,26 +131,53 @@ actor RemoteImageLoader {
         guard let cgImg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) else {
             return nil
         }
+        // Reject degenerate 1x1 tracking pixels / invisible badges
+        guard cgImg.width >= 8 && cgImg.height >= 8 else {
+            return nil
+        }
         return UIImage(cgImage: cgImg)
     }
 }
 
-/// Drop-in cached remote image view with smooth placeholder fallback.
+/// Drop-in cached remote image view supporting ordered fallback URLs & configurable contentMode.
 struct CachedRemoteImageView<Placeholder: View>: View {
-    let urlString: String?
+    let candidateURLs: [String]
     let maxDimension: CGFloat
+    let contentMode: ContentMode
     @ViewBuilder let placeholder: () -> Placeholder
 
     @State private var loadedImage: UIImage?
 
     init(
         urlString: String?,
+        fallbackURLString: String? = nil,
         maxDimension: CGFloat = 480,
+        contentMode: ContentMode = .fill,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
-        self.urlString = urlString
+        var list: [String] = []
+        if let primary = urlString, !primary.isEmpty { list.append(primary) }
+        if let fallback = fallbackURLString, !fallback.isEmpty, fallback != urlString { list.append(fallback) }
+        self.candidateURLs = list
         self.maxDimension = maxDimension
+        self.contentMode = contentMode
         self.placeholder = placeholder
+    }
+
+    init(
+        candidateURLs: [String],
+        maxDimension: CGFloat = 480,
+        contentMode: ContentMode = .fill,
+        @ViewBuilder placeholder: @escaping () -> Placeholder
+    ) {
+        self.candidateURLs = candidateURLs
+        self.maxDimension = maxDimension
+        self.contentMode = contentMode
+        self.placeholder = placeholder
+    }
+
+    private var taskKey: String {
+        candidateURLs.joined(separator: "|") + "#\(Int(maxDimension))"
     }
 
     var body: some View {
@@ -132,17 +185,23 @@ struct CachedRemoteImageView<Placeholder: View>: View {
             if let img = loadedImage {
                 Image(uiImage: img)
                     .resizable()
-                    .scaledToFill()
+                    .aspectRatio(contentMode: contentMode)
             } else {
                 placeholder()
             }
         }
-        .task(id: urlString) {
-            guard let urlString, !urlString.isEmpty else {
+        .task(id: taskKey) {
+            guard !candidateURLs.isEmpty else {
                 loadedImage = nil
                 return
             }
-            loadedImage = await RemoteImageLoader.shared.loadImage(from: urlString, maxPixelDimension: maxDimension)
+            let image = await RemoteImageLoader.shared.loadFirstAvailableImage(
+                from: candidateURLs,
+                maxPixelDimension: maxDimension
+            )
+            if !Task.isCancelled {
+                loadedImage = image
+            }
         }
     }
 }

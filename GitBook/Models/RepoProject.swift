@@ -37,19 +37,34 @@ enum DiscoveryChannel: String, CaseIterable, Identifiable, Codable {
         .recommended, .ai, .productivity, .apple, .design, .media, .hardware, .dev
     ]
 
-    var githubSearchQuery: String {
+    /// GitHub topics that back each channel's live, infinitely paginated feed.
+    var topicPool: [String] {
         switch self {
-        case .recommended: return "stars:>5000"
-        case .ai: return "topic:ai stars:>1500"
-        case .productivity: return "topic:productivity stars:>1000"
-        case .apple: return "topic:macos OR topic:swift stars:>1000"
-        case .design: return "topic:design OR topic:canvas stars:>1000"
-        case .media: return "topic:video OR topic:audio stars:>1000"
-        case .hardware: return "topic:embedded OR topic:firmware stars:>1000"
-        case .dev: return "topic:developer-tools stars:>2000"
-        case .terminal: return "topic:terminal OR topic:cli stars:>1000"
-        case .selfHosted: return "topic:self-hosted stars:>1500"
+        case .recommended:
+            return []
+        case .ai:
+            return ["llm", "ai-agent", "machine-learning", "stable-diffusion", "rag", "chatgpt", "deep-learning", "generative-ai", "mcp", "local-llm"]
+        case .productivity:
+            return ["productivity", "note-taking", "markdown", "obsidian", "automation", "launcher", "clipboard", "pdf", "knowledge-base"]
+        case .apple:
+            return ["macos", "swiftui", "ios", "swift", "menubar", "macos-app", "apple-silicon", "xcode"]
+        case .design:
+            return ["design", "design-system", "ui-components", "icons", "figma", "svg", "animation", "whiteboard"]
+        case .media:
+            return ["video", "audio", "music", "media-player", "ffmpeg", "downloader", "podcast", "streaming"]
+        case .hardware:
+            return ["esp32", "arduino", "embedded", "raspberry-pi", "firmware", "3d-printing", "iot", "mechanical-keyboard"]
+        case .dev:
+            return ["developer-tools", "devtools", "database", "api", "testing", "vscode-extension", "git", "compiler"]
+        case .terminal:
+            return ["terminal", "cli", "tui", "shell", "neovim", "zsh", "command-line"]
+        case .selfHosted:
+            return ["self-hosted", "homelab", "docker", "nas", "home-assistant", "media-server"]
         }
+    }
+
+    static var allTopicPool: [String] {
+        allCases.flatMap { $0.topicPool }
     }
 }
 
@@ -61,6 +76,15 @@ enum TrendingPeriod: String, CaseIterable, Identifiable {
     case latest = "最新"
 
     var id: String { rawValue }
+
+    /// Prefix of the real "stars gained" badge scraped from github.com/trending.
+    var trendBadgePrefix: String? {
+        switch self {
+        case .oneDay: return "今日"
+        case .sevenDays: return "本周"
+        default: return nil
+        }
+    }
 }
 
 enum CollectionBucket: String, CaseIterable, Identifiable {
@@ -85,6 +109,29 @@ enum AppearancePreference: String, CaseIterable, Identifiable, Codable {
     case dark = "深色模式"
 
     var id: String { rawValue }
+}
+
+enum SearchSort: String, CaseIterable, Identifiable, Hashable {
+    case bestMatch = "最佳匹配"
+    case stars = "最多 Star"
+    case updated = "最近更新"
+
+    var id: String { rawValue }
+
+    var apiValue: String? {
+        switch self {
+        case .bestMatch: return nil
+        case .stars: return "stars"
+        case .updated: return "updated"
+        }
+    }
+}
+
+enum GBLanguageCatalog {
+    static let common: [String] = [
+        "Swift", "Python", "TypeScript", "JavaScript", "Go", "Rust", "C++", "C",
+        "Java", "Kotlin", "Dart", "C#", "Ruby", "PHP", "Shell", "Lua", "Zig", "Vue"
+    ]
 }
 
 // MARK: - Visual Poster Style (Matching Video Card Covers)
@@ -194,12 +241,25 @@ struct RepoProject: Identifiable, Codable, Equatable, Hashable {
     var seedComments: [DiscussionComment]
     var updatedAtISO: String
     var isLiveFetched: Bool
+    // v1.1 live-data fields (optional so previously persisted payloads keep decoding)
+    var starsTodayText: String? = nil
+    var homepageURL: String? = nil
+    var openIssuesCount: Int? = nil
+    var pushedAtISO: String? = nil
 
     var fullName: String { "\(owner)/\(name)" }
     var githubWebURL: String {
-        let safeOwner = owner.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? owner
-        let safeName = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? name
+        let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let safeOwner = owner.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? owner
+        let safeName = name.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? name
         return "https://github.com/\(safeOwner)/\(safeName)"
     }
     var formattedStars: String { GBFormatters.formatStars(stars) }
+
+    /// Hand-written Chinese editorial (curated catalog or user-authored import).
+    var hasChineseEditorial: Bool { GBTextHeuristics.containsCJK(chineseHeadline) }
+
+    var defaultBranchLabel: String {
+        (defaultBranch.isEmpty || defaultBranch == "HEAD") ? "默认分支" : defaultBranch
+    }
 }

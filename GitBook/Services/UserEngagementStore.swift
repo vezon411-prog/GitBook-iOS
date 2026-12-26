@@ -1,7 +1,7 @@
 import Foundation
 import Combine
 
-/// Persists strictly separated collections ("本机收藏、喜欢和 GitHub Stars 分开看"), followed authors, comments & custom channels.
+/// Persists strictly separated collections ("本机收藏、喜欢和 GitHub Stars 分开看"), followed authors, comments, search history & custom channels.
 @MainActor
 final class UserEngagementStore: ObservableObject {
     @Published private(set) var bookmarkedIDs: Set<String> = []
@@ -9,6 +9,7 @@ final class UserEngagementStore: ObservableObject {
     @Published private(set) var githubStarredIDs: Set<String> = []
     @Published private(set) var followedOwners: Set<String> = []
     @Published private(set) var recentViewedIDs: [String] = []
+    @Published private(set) var recentSearches: [String] = []
     @Published private(set) var activeChannels: [DiscoveryChannel] = DiscoveryChannel.defaultHomeChannels
     @Published private(set) var customProjects: [RepoProject] = []
     @Published private(set) var cachedExternalProjects: [String: RepoProject] = [:]
@@ -28,6 +29,7 @@ final class UserEngagementStore: ObservableObject {
         var githubStarredIDs: [String]
         var followedOwners: [String]
         var recentViewedIDs: [String]
+        var recentSearches: [String]?
         var activeChannels: [DiscoveryChannel]
         var customProjects: [RepoProject]
         var cachedExternalProjects: [String: RepoProject]?
@@ -119,6 +121,13 @@ final class UserEngagementStore: ObservableObject {
         persistSnapshot()
     }
 
+    func updateGitHubUsername(_ username: String) {
+        let cleaned = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned != githubUsername else { return }
+        githubUsername = cleaned
+        persistSnapshot()
+    }
+
     func toggleFollowOwner(_ owner: String) {
         let key = owner.lowercased()
         if followedOwners.contains(key) {
@@ -144,6 +153,28 @@ final class UserEngagementStore: ObservableObject {
 
     func clearRecentHistory() {
         recentViewedIDs.removeAll()
+        persistSnapshot()
+    }
+
+    func recordRecentSearch(_ rawQuery: String) {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return }
+        let safe = String(trimmed.prefix(80))
+        recentSearches.removeAll { $0.caseInsensitiveCompare(safe) == .orderedSame }
+        recentSearches.insert(safe, at: 0)
+        if recentSearches.count > 15 {
+            recentSearches = Array(recentSearches.prefix(15))
+        }
+        persistSnapshot()
+    }
+
+    func removeRecentSearch(_ query: String) {
+        recentSearches.removeAll { $0.caseInsensitiveCompare(query) == .orderedSame }
+        persistSnapshot()
+    }
+
+    func clearRecentSearches() {
+        recentSearches.removeAll()
         persistSnapshot()
     }
 
@@ -179,6 +210,7 @@ final class UserEngagementStore: ObservableObject {
     func addOrUpdateCustomProject(_ project: RepoProject) {
         customProjects.removeAll { $0.id == project.id }
         customProjects.insert(project, at: 0)
+        cachedExternalProjects[project.id] = project
         bookmarkedIDs.insert(project.id)
         persistSnapshot()
     }
@@ -193,6 +225,7 @@ final class UserEngagementStore: ObservableObject {
             githubStarredIDs = Set(decoded.githubStarredIDs)
             followedOwners = Set(decoded.followedOwners)
             recentViewedIDs = decoded.recentViewedIDs
+            recentSearches = decoded.recentSearches ?? []
             activeChannels = decoded.activeChannels.isEmpty ? DiscoveryChannel.defaultHomeChannels : decoded.activeChannels
             customProjects = decoded.customProjects
             cachedExternalProjects = decoded.cachedExternalProjects ?? [:]
@@ -202,7 +235,7 @@ final class UserEngagementStore: ObservableObject {
             return
         }
 
-        // First-launch seed matching f_008.png showcase while keeping all 3 buckets strictly separated & editable
+        // First-launch seed matching showcase while keeping all 3 buckets strictly separated & editable
         bookmarkedIDs = [
             "localsend/localsend",
             "codeeditapp/codeedit",
@@ -233,6 +266,7 @@ final class UserEngagementStore: ObservableObject {
             githubStarredIDs: Array(githubStarredIDs).sorted(),
             followedOwners: Array(followedOwners).sorted(),
             recentViewedIDs: recentViewedIDs,
+            recentSearches: recentSearches,
             activeChannels: activeChannels,
             customProjects: customProjects,
             cachedExternalProjects: cachedExternalProjects,

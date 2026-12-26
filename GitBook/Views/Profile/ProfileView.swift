@@ -1,15 +1,21 @@
 import SwiftUI
 
-/// Screen 6: `我的` Tab — Guest-First ("不登录也能逛") + Optional Keychain GitHub Token & Browsing Footprint
+/// Screen 6: `我的` Tab — Guest-First ("不登录也能逛") + Verified Keychain GitHub Token, Live Quota, On-Device Translation & Browsing Footprint
 struct ProfileView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @ObservedObject var translator: TranslationCenter
+    let onOpenSearch: (String?) -> Void
 
     @State private var tokenDraft: String = ""
     @State private var hasSavedToken: Bool = false
+    @State private var verifiedLogin: String?
+    @State private var isVerifyingToken = false
     @State private var usernameDraft: String = ""
     @State private var syncFeedback: String?
+    @State private var syncFeedbackIsError: Bool = false
     @State private var isSyncingStars = false
+    @State private var rateSnapshot: GitHubRateSnapshot?
     @State private var selectedProject: RepoProject?
 
     var body: some View {
@@ -29,7 +35,7 @@ struct ProfileView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    // Brand Identity & Guest Mode Card
+                    // Brand Identity & Stats Card
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 14) {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -47,10 +53,17 @@ struct ProfileView: View {
                                 }
 
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(engagement.githubUsername.isEmpty ? "GitBook 本地探索者" : "@\(engagement.githubUsername)")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundStyle(GBTheme.primaryText)
-                                Text("不登录也能逛 · 收藏、喜欢与 GitHub Star 独立保存")
+                                HStack(spacing: 6) {
+                                    Text(engagement.githubUsername.isEmpty ? "GitBook 本地探索者" : "@\(engagement.githubUsername)")
+                                        .font(.system(size: 17, weight: .bold))
+                                        .foregroundStyle(GBTheme.primaryText)
+                                    if verifiedLogin != nil || hasSavedToken {
+                                        Image(systemName: "checkmark.seal.fill")
+                                            .font(.system(size: 13.5))
+                                            .foregroundStyle(Color.green)
+                                    }
+                                }
+                                Text("不登录也能逛 · 实时直连 GitHub 开源世界")
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(GBTheme.secondaryText)
                             }
@@ -69,14 +82,38 @@ struct ProfileView: View {
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GBTheme.cardSurface))
 
-                    // Optional Public Username Star Sync & Keychain PAT Card
+                    // Optional Public Username Star Sync & Verified Keychain PAT Card
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("GitHub 连接（可选）")
-                            .font(.system(size: 14.5, weight: .bold))
-                            .foregroundStyle(GBTheme.primaryText)
+                        HStack {
+                            Text("GitHub 连接与配额")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(GBTheme.primaryText)
+                            Spacer()
+                            if let snap = rateSnapshot {
+                                Text(snap.isAuthenticated ? "已鉴权 (5000/h)" : "免登录模式")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(snap.isAuthenticated ? Color.green : GBTheme.secondaryText)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(GBTheme.pillTrack))
+                            }
+                        }
+
+                        if let snap = rateSnapshot, (snap.coreRemaining != nil || snap.searchRemaining != nil) {
+                            HStack(spacing: 12) {
+                                if let cr = snap.coreRemaining, let cl = snap.coreLimit {
+                                    Text("核心接口：\(cr)/\(cl)")
+                                }
+                                if let sr = snap.searchRemaining, let sl = snap.searchLimit {
+                                    Text("搜索配额：\(sr)/\(sl)")
+                                }
+                            }
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(GBTheme.secondaryText)
+                        }
 
                         HStack(spacing: 8) {
-                            TextField("输入公开 GitHub 用户名免密同步 Star", text: $usernameDraft)
+                            TextField(hasSavedToken ? "留空同步当前授权账号，或填用户名" : "输入公开 GitHub 用户名免密同步 Star", text: $usernameDraft)
                                 .font(.system(size: 13.5))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -95,11 +132,11 @@ struct ProfileView: View {
                                     .background(RoundedRectangle(cornerRadius: 9).fill(GBTheme.brandRed))
                             }
                             .buttonStyle(.plain)
-                            .disabled(isSyncingStars || usernameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .disabled(isSyncingStars || (!hasSavedToken && usernameDraft.trimmingCharacters(in: .whitespaces).isEmpty))
                         }
 
                         HStack(spacing: 8) {
-                            SecureField(hasSavedToken ? "已加密保存在系统钥匙串（Keychain）" : "可选：填入 GitHub Token 提升至 5000 次/时", text: $tokenDraft)
+                            SecureField(hasSavedToken ? "已加密保存在系统钥匙串（Keychain）" : "可选：填入 GitHub Token 解锁 5000 次/时", text: $tokenDraft)
                                 .font(.system(size: 13))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -111,37 +148,42 @@ struct ProfileView: View {
                                 Button("清除") {
                                     KeychainTokenStore.deleteToken()
                                     hasSavedToken = false
+                                    verifiedLogin = nil
+                                    syncFeedbackIsError = false
                                     syncFeedback = "已从系统钥匙串安全移除 Token"
+                                    Task { rateSnapshot = await GitHubAPIService.shared.rateSnapshot() }
                                 }
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(GBTheme.brandRed)
                             } else {
-                                Button("保存") {
-                                    if KeychainTokenStore.saveToken(tokenDraft) {
-                                        tokenDraft = ""
-                                        hasSavedToken = true
-                                        GBHaptics.success()
-                                        syncFeedback = "Token 已安全加密存入 iOS Keychain"
+                                Button {
+                                    Task { await saveAndVerifyToken() }
+                                } label: {
+                                    if isVerifyingToken {
+                                        ProgressView().scaleEffect(0.75)
+                                    } else {
+                                        Text("验证并保存")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(GBTheme.brandRed)
                                     }
                                 }
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(GBTheme.brandRed)
-                                .disabled(tokenDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                                .buttonStyle(.plain)
+                                .disabled(isVerifyingToken || tokenDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                             }
                         }
 
                         if let feedback = syncFeedback {
                             Text(feedback)
                                 .font(.system(size: 12))
-                                .foregroundStyle(GBTheme.brandRed)
+                                .foregroundStyle(syncFeedbackIsError ? GBTheme.brandRed : Color.green)
                         }
                     }
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GBTheme.cardSurface))
 
-                    // Appearance & Offline Cache Controls
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("外观与缓存")
+                    // Appearance, Translation & Cache Controls
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("体验与缓存")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(GBTheme.primaryText)
 
@@ -151,16 +193,42 @@ struct ProfileView: View {
                             titleProvider: { $0.rawValue }
                         )
 
+                        Toggle(isOn: $translator.isAutoTranslateEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("自动翻译英文项目简介")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(GBTheme.primaryText)
+                                Text(translator.isSupported
+                                     ? "使用 Apple iOS 端侧系统翻译，免费且保护隐私"
+                                     : "在 iOS 18+ 真机上自动启用系统端侧翻译")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(GBTheme.secondaryText)
+                            }
+                        }
+                        .tint(GBTheme.brandRed)
+
+                        if let trMsg = translator.statusMessage {
+                            Text(trMsg)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(GBTheme.secondaryText)
+                        }
+
+                        Divider().overlay(GBTheme.hairline)
+
                         Button {
                             Task {
                                 await RemoteImageLoader.shared.clearAll()
                                 await GitHubAPIService.shared.clearMemoryCaches()
+                                await ReadmeMediaResolver.shared.clearAll()
+                                await catalog.clearFeedCaches()
+                                translator.clearAll()
                                 GBHaptics.success()
-                                syncFeedback = "已清空图片与接口临时缓存"
+                                syncFeedbackIsError = false
+                                syncFeedback = "已清空图片、信息流、README 媒体与翻译缓存"
                             }
                         } label: {
                             HStack {
-                                Label("清理图片与源码临时缓存", systemImage: "trash")
+                                Label("清理全部本地缓存", systemImage: "trash")
                                     .font(.system(size: 14))
                                     .foregroundStyle(GBTheme.primaryText)
                                 Spacer()
@@ -168,7 +236,6 @@ struct ProfileView: View {
                                     .font(.system(size: 12))
                                     .foregroundStyle(GBTheme.tertiaryText)
                             }
-                            .padding(.top, 4)
                         }
                         .buttonStyle(.plain)
                     }
@@ -197,7 +264,7 @@ struct ProfileView: View {
                                 .foregroundStyle(GBTheme.secondaryText)
                                 .padding(.vertical, 6)
                         } else {
-                            ForEach(recentProjects.prefix(10)) { proj in
+                            ForEach(recentProjects.prefix(12)) { proj in
                                 Button {
                                     selectedProject = proj
                                 } label: {
@@ -207,7 +274,7 @@ struct ProfileView: View {
                                             Text(proj.fullName)
                                                 .font(.system(size: 14, weight: .semibold))
                                                 .foregroundStyle(GBTheme.primaryText)
-                                            Text(proj.chineseHeadline)
+                                            Text(translator.displayHeadline(for: proj))
                                                 .font(.system(size: 12))
                                                 .foregroundStyle(GBTheme.secondaryText)
                                                 .lineLimit(1)
@@ -226,6 +293,11 @@ struct ProfileView: View {
                     }
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GBTheme.cardSurface))
+
+                    Text("GitBook v1.1.0 · 像刷小红书一样逛 GitHub")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(GBTheme.tertiaryText)
+                        .padding(.top, 4)
                 }
                 .padding(12)
                 .padding(.bottom, 24)
@@ -239,12 +311,17 @@ struct ProfileView: View {
                 projectID: proj.id,
                 fallbackProject: proj,
                 catalog: catalog,
-                engagement: engagement
+                engagement: engagement,
+                translator: translator,
+                onTapHashtag: { tag in
+                    onOpenSearch(tag)
+                }
             )
         }
-        .onAppear {
+        .task {
             usernameDraft = engagement.githubUsername
             hasSavedToken = (KeychainTokenStore.readToken() != nil)
+            rateSnapshot = await GitHubAPIService.shared.rateSnapshot()
         }
     }
 
@@ -260,14 +337,49 @@ struct ProfileView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func saveAndVerifyToken() async {
+        let candidate = tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard KeychainTokenStore.isValidTokenFormat(candidate) else {
+            syncFeedbackIsError = true
+            syncFeedback = "Token 格式不合法（应为 10~256 位可见 ASCII 字符）"
+            return
+        }
+        isVerifyingToken = true
+        syncFeedback = nil
+        _ = KeychainTokenStore.saveToken(candidate)
+        do {
+            let profile = try await GitHubAPIService.shared.verifyAuthenticatedUser()
+            tokenDraft = ""
+            hasSavedToken = true
+            verifiedLogin = profile.login
+            engagement.updateGitHubUsername(profile.login)
+            usernameDraft = profile.login
+            rateSnapshot = await GitHubAPIService.shared.rateSnapshot()
+            GBHaptics.success()
+            syncFeedbackIsError = false
+            syncFeedback = "验证成功！已加密绑定 @\(profile.login)（5000 次/时配额已生效）"
+        } catch {
+            KeychainTokenStore.deleteToken()
+            hasSavedToken = false
+            verifiedLogin = nil
+            syncFeedbackIsError = true
+            syncFeedback = "Token 校验失败：\(error.localizedDescription)"
+        }
+        isVerifyingToken = false
+    }
+
     private func syncUserStars() async {
         isSyncingStars = true
         syncFeedback = nil
         do {
-            let count = try await catalog.syncPublicUserStars(username: usernameDraft, engagement: engagement)
+            let count = try await catalog.syncGitHubStars(username: usernameDraft, engagement: engagement)
+            rateSnapshot = await GitHubAPIService.shared.rateSnapshot()
             GBHaptics.success()
-            syncFeedback = "已同步 @\(engagement.githubUsername) 的 \(count) 个 GitHub Star 仓库"
+            syncFeedbackIsError = false
+            let targetLabel = engagement.githubUsername.isEmpty ? "当前授权账号" : "@\(engagement.githubUsername)"
+            syncFeedback = "已同步 \(targetLabel) 的 \(count) 个 GitHub Star 仓库"
         } catch {
+            syncFeedbackIsError = true
             syncFeedback = error.localizedDescription
         }
         isSyncingStars = false

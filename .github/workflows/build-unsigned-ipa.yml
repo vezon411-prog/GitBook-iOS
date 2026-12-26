@@ -1,4 +1,4 @@
-name: Real iOS Simulator 3-Round E2E & Unsigned IPA (GitBook)
+name: Real iOS Simulator Unit + 3-Round E2E & Unsigned IPA (GitBook)
 
 on:
   push:
@@ -67,13 +67,15 @@ jobs:
           retention-days: 30
 
   ios-simulator-3round-e2e:
-    name: Real iOS Simulator 3-Round Red-Blue-Purple E2E Tests
+    name: Real iOS Simulator Unit + 3-Round E2E Tests
     runs-on: macos-15
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
 
-      - name: Boot Real iOS Simulator & Run 3-Round XCUITest Suite
+      - name: Boot Real iOS Simulator & Run Unit + 3-Round XCUITest Suite
+        env:
+          TEST_RUNNER_GB_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eo pipefail
           if ! command -v xcodegen >/dev/null 2>&1; then

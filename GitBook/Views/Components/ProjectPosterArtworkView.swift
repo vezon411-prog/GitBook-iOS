@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// High-craft procedural & remote poster cover engine matching every card seen in the promo video.
+/// High-craft procedural & live remote poster cover engine (real README screenshots -> GitHub OpenGraph -> deterministic pastel fallback).
 struct ProjectPosterArtworkView: View {
     let project: RepoProject
 
@@ -81,7 +81,7 @@ struct ProjectPosterArtworkView: View {
                         title: "freeCodeCamp"
                     )
                 case .dynamicPastel:
-                    dynamicPastelPoster()
+                    LiveRepoCoverArtworkView(project: project, width: w, height: h)
                 }
             }
             .frame(width: w, height: h)
@@ -89,12 +89,11 @@ struct ProjectPosterArtworkView: View {
         }
     }
 
-    // MARK: - 1. Mochi Diffusion Sunset Illustration Poster (f_008.png bottom-left)
+    // MARK: - 1. Mochi Diffusion Sunset Illustration Poster
 
     @ViewBuilder
     private func mochiSunsetPoster(width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
-            // Twilight sky to warm golden sunset horizon gradient
             LinearGradient(
                 colors: [
                     Color(red: 0.14, green: 0.24, blue: 0.45),
@@ -107,7 +106,6 @@ struct ProjectPosterArtworkView: View {
                 endPoint: .bottomLeading
             )
 
-            // Layered glowing cumulus clouds on left horizon
             ZStack {
                 Circle()
                     .fill(Color(red: 1.0, green: 0.91, blue: 0.68).opacity(0.85))
@@ -124,12 +122,10 @@ struct ProjectPosterArtworkView: View {
             }
             .blur(radius: 6)
 
-            // Stylized anime illustrator side-profile with headphones & crimson hoodie connected cleanly to bottom
             Canvas { ctx, size in
                 let w = size.width
                 let h = size.height
 
-                // Crimson hoodie / jacket torso anchored smoothly to bottom-right
                 var jacket = Path()
                 jacket.move(to: CGPoint(x: w * 0.24, y: h))
                 jacket.addQuadCurve(
@@ -151,7 +147,6 @@ struct ProjectPosterArtworkView: View {
                     )
                 )
 
-                // Warm sunlit face & neck side-profile
                 let neckRect = CGRect(x: w * 0.53, y: h * 0.50, width: w * 0.13, height: h * 0.17)
                 ctx.fill(Path(roundedRect: neckRect, cornerRadius: 8), with: .color(Color(red: 0.93, green: 0.71, blue: 0.56)))
 
@@ -159,13 +154,11 @@ struct ProjectPosterArtworkView: View {
                 face.addEllipse(in: CGRect(x: w * 0.43, y: h * 0.30, width: w * 0.28, height: h * 0.27))
                 ctx.fill(face, with: .color(Color(red: 0.97, green: 0.79, blue: 0.64)))
 
-                // Flowing dark-indigo anime hair crown & breeze strands
                 var hair = Path()
                 hair.addEllipse(in: CGRect(x: w * 0.42, y: h * 0.23, width: w * 0.42, height: h * 0.31))
                 hair.addEllipse(in: CGRect(x: w * 0.55, y: h * 0.28, width: w * 0.33, height: h * 0.28))
                 ctx.fill(hair, with: .color(Color(red: 0.12, green: 0.14, blue: 0.22)))
 
-                // Studio headphone headband arc + cream earcup
                 var band = Path()
                 band.move(to: CGPoint(x: w * 0.56, y: h * 0.24))
                 band.addQuadCurve(
@@ -179,7 +172,6 @@ struct ProjectPosterArtworkView: View {
                 ctx.stroke(Path(ellipseIn: cupOuter), with: .color(Color(red: 0.66, green: 0.32, blue: 0.22)), lineWidth: 2.4)
             }
 
-            // Bottom dark cinematic gradient + bold title
             LinearGradient(
                 colors: [.clear, .black.opacity(0.76)],
                 startPoint: .center,
@@ -196,7 +188,7 @@ struct ProjectPosterArtworkView: View {
         }
     }
 
-    // MARK: - 2. LocalSend Mint Radar Poster (f_008.png top-left)
+    // MARK: - 2. LocalSend Mint Radar Poster
 
     @ViewBuilder
     private func localSendPoster(width: CGFloat, height: CGFloat) -> some View {
@@ -252,7 +244,7 @@ struct ProjectPosterArtworkView: View {
         }
     }
 
-    // MARK: - 3. CodeEdit Purple macOS IDE Poster (f_008.png top-right)
+    // MARK: - 3. CodeEdit Purple macOS IDE Poster
 
     @ViewBuilder
     private func codeEditPoster(width: CGFloat, height: CGFloat) -> some View {
@@ -290,7 +282,6 @@ struct ProjectPosterArtworkView: View {
                 }
                 .padding(.top, 22)
 
-                // Mini macOS Dark Editor Window
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 4) {
                         Circle().fill(Color.red.opacity(0.85)).frame(width: 5, height: 5)
@@ -335,7 +326,7 @@ struct ProjectPosterArtworkView: View {
         }
     }
 
-    // MARK: - 4. Excalidraw Hand-Drawn Flowchart Poster (f_008.png bottom-right)
+    // MARK: - 4. Excalidraw Hand-Drawn Flowchart Poster
 
     @ViewBuilder
     private func excalidrawPoster(width: CGFloat, height: CGFloat) -> some View {
@@ -360,7 +351,6 @@ struct ProjectPosterArtworkView: View {
                 }
                 .padding(.top, 14)
 
-                // Hand-drawn diagram canvas preview
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.white)
                     .frame(width: width * 0.86, height: height * 0.54)
@@ -398,7 +388,7 @@ struct ProjectPosterArtworkView: View {
         }
     }
 
-    // MARK: - 5. Pastel All-Time Ranking Cards (f_013.png)
+    // MARK: - 5. Pastel All-Time Ranking Cards
 
     @ViewBuilder
     private func pastelRankingPoster(
@@ -461,23 +451,83 @@ struct ProjectPosterArtworkView: View {
             .offset(y: 6)
         }
     }
+}
 
-    // MARK: - 6. Dynamic Pastel Poster for Live & Extended Catalog Projects
+// MARK: - Live Repo Cover (README Real Screenshot -> GitHub OpenGraph -> Deterministic Pastel Poster)
 
-    @ViewBuilder
-    private func dynamicPastelPoster() -> some View {
+private struct LiveRepoCoverArtworkView: View {
+    let project: RepoProject
+    let width: CGFloat
+    let height: CGFloat
+
+    @State private var readmeCoverURL: String?
+
+    private var candidateURLs: [String] {
+        var list: [String] = []
+        if let readmeCoverURL, !readmeCoverURL.isEmpty {
+            list.append(readmeCoverURL)
+        }
+        if let og = project.openGraphImageURL, !og.isEmpty {
+            list.append(og)
+        }
+        return list
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            CachedRemoteImageView(
+                candidateURLs: candidateURLs,
+                maxDimension: 520,
+                contentMode: .fill
+            ) {
+                pastelFallback
+            }
+            .frame(width: width, height: height)
+            .clipped()
+
+            if readmeCoverURL != nil {
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.62)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .frame(height: min(64, height * 0.42))
+
+                Text(project.name)
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.4), radius: 2, x: 0, y: 1)
+                    .padding(.horizontal, 9)
+                    .padding(.bottom, 8)
+            }
+        }
+        .task(id: project.id) {
+            if let cached = await ReadmeMediaResolver.shared.cached(project.id) {
+                readmeCoverURL = cached.cover
+                return
+            }
+            let resolved = await ReadmeMediaResolver.shared.media(for: project)
+            if !Task.isCancelled, let cover = resolved.cover {
+                readmeCoverURL = cover
+            }
+        }
+    }
+
+    private var pastelFallback: some View {
         let palettes: [(Color, Color, Color)] = [
             (Color(red: 0.87, green: 0.94, blue: 0.99), Color(red: 0.91, green: 0.86, blue: 0.98), Color(red: 0.21, green: 0.45, blue: 0.85)),
             (Color(red: 0.98, green: 0.91, blue: 0.86), Color(red: 0.97, green: 0.83, blue: 0.89), Color(red: 0.82, green: 0.29, blue: 0.38)),
             (Color(red: 0.85, green: 0.96, blue: 0.92), Color(red: 0.88, green: 0.91, blue: 0.99), Color(red: 0.14, green: 0.54, blue: 0.46)),
-            (Color(red: 0.94, green: 0.90, blue: 0.99), Color(red: 0.99, green: 0.89, blue: 0.92), Color(red: 0.47, green: 0.30, blue: 0.82))
+            (Color(red: 0.94, green: 0.90, blue: 0.99), Color(red: 0.99, green: 0.89, blue: 0.92), Color(red: 0.47, green: 0.30, blue: 0.82)),
+            (Color(red: 0.99, green: 0.94, blue: 0.84), Color(red: 0.92, green: 0.95, blue: 0.99), Color(red: 0.72, green: 0.42, blue: 0.12))
         ]
-        let pick = palettes[abs(project.id.hashValue) % palettes.count]
+        let pick = palettes[GBStableHash.index(project.id, count: palettes.count)]
 
-        ZStack {
+        return ZStack {
             LinearGradient(colors: [pick.0, pick.1], startPoint: .topLeading, endPoint: .bottomTrailing)
 
-            VStack(spacing: 10) {
+            VStack(spacing: 9) {
                 CachedRemoteImageView(urlString: project.ownerAvatarURL, maxDimension: 160) {
                     Circle()
                         .fill(.white)
@@ -487,37 +537,52 @@ struct ProjectPosterArtworkView: View {
                                 .foregroundStyle(pick.2)
                         }
                 }
-                .frame(width: 52, height: 52)
+                .frame(width: 50, height: 50)
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
 
                 Text(project.name)
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .font(.system(size: 15.5, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(red: 0.10, green: 0.11, blue: 0.15))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.72)
                     .padding(.horizontal, 10)
 
-                Text(project.language)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(pick.2)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color.white.opacity(0.75)))
+                if !project.language.isEmpty && project.language != "其他" {
+                    Text(project.language)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(pick.2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(Color.white.opacity(0.78)))
+                }
             }
             .offset(y: 4)
         }
     }
 }
 
-// MARK: - Detail Hero Showcase Window (Exact Match for Mochi Diffusion Dark macOS Window in f_016.png)
+// MARK: - Detail Hero Showcase Window (Supports Real README Screenshots + Curated Showcases)
 
 struct ProjectHeroShowcaseCanvas: View {
     let project: RepoProject
     let slideIndex: Int
+    var remoteImageURL: String? = nil
 
     var body: some View {
-        if project.id == "mochidiffusion/mochidiffusion" {
+        if let remoteImageURL, !remoteImageURL.isEmpty {
+            ZStack {
+                GBTheme.pillTrack
+                CachedRemoteImageView(
+                    urlString: remoteImageURL,
+                    fallbackURLString: project.openGraphImageURL,
+                    maxDimension: 1200,
+                    contentMode: .fit
+                ) {
+                    ProjectPosterArtworkView(project: project)
+                }
+            }
+        } else if project.id == "mochidiffusion/mochidiffusion" {
             mochiMacGalleryWindow
         } else {
             ProjectPosterArtworkView(project: project)
@@ -541,7 +606,6 @@ struct ProjectHeroShowcaseCanvas: View {
             Color(red: 0.94, green: 0.95, blue: 0.96)
 
             VStack(spacing: 0) {
-                // macOS Window Titlebar
                 HStack(spacing: 5) {
                     Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)).frame(width: 7, height: 7)
                     Circle().fill(Color(red: 1.0, green: 0.74, blue: 0.18)).frame(width: 7, height: 7)
@@ -556,9 +620,7 @@ struct ProjectHeroShowcaseCanvas: View {
                 .frame(height: 20)
                 .background(Color(red: 0.15, green: 0.16, blue: 0.18))
 
-                // 3-Column macOS Workspace: Left Prompt Controls | Center 3x3 Art Grid | Right Inspector
                 HStack(spacing: 1) {
-                    // Left Prompt Sidebar
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Prompt")
                             .font(.system(size: 7, weight: .bold))
@@ -592,7 +654,6 @@ struct ProjectHeroShowcaseCanvas: View {
                     .frame(width: 74)
                     .background(Color(red: 0.12, green: 0.13, blue: 0.15))
 
-                    // Center 3x3 AI Illustration Grid
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
                         ForEach(0..<9, id: \.self) { idx in
                             let item = tilePalettes[(idx + slideIndex) % tilePalettes.count]
@@ -618,7 +679,6 @@ struct ProjectHeroShowcaseCanvas: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(red: 0.09, green: 0.10, blue: 0.12))
 
-                    // Right Preview & Parameter Inspector
                     VStack(alignment: .leading, spacing: 5) {
                         RoundedRectangle(cornerRadius: 4)
                             .fill(

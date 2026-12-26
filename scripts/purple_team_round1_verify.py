@@ -9,7 +9,7 @@ ROOT = r"C:\Users\wilme\.gemini\antigravity\scratch\GitBook"
 
 
 def strip_swift_comments_and_strings(src: str) -> str:
-    """Strip Swift single-line, block comments, triple-quoted multiline strings, and single-line strings."""
+    """Strip Swift single-line, block comments, raw strings (#\"...\"#), triple-quoted multiline strings, and single-line strings."""
     out = []
     i = 0
     n = len(src)
@@ -24,6 +24,24 @@ def strip_swift_comments_and_strings(src: str) -> str:
                     out.append("\n")
                 i += 1
             i += 2
+        elif src.startswith('#"', i):
+            hashes = 0
+            j = i
+            while j < n and src[j] == "#":
+                hashes += 1
+                j += 1
+            if j < n and src[j] == '"':
+                closing = '"' + ("#" * hashes)
+                i = j + 1
+                while i < n and not src.startswith(closing, i):
+                    if src[i] == "\n":
+                        out.append("\n")
+                    i += 1
+                i += len(closing)
+                out.append('""')
+            else:
+                out.append(src[i])
+                i += 1
         elif src.startswith('"""', i):
             i += 3
             while i < n and not src.startswith('"""', i):
@@ -114,12 +132,16 @@ def main() -> int:
         errors.append(f"AppIcon.png must be 1024x1024 8-bit RGB (ctype=2), got {(w, h, depth, ctype)}")
     passed.append("[RT1-ICON] AppIcon.png 1024x1024 8-bit RGB non-alpha verified")
 
-    # 3. Scan all Swift files for delimiter balance, explicit imports, and iOS 16.0 availability traps
+    # 3. Scan all Swift files (App + Unit Tests + UI Tests) for delimiter balance, explicit imports, and iOS 16.0 availability traps
     swift_files = []
-    for dp, _, fns in os.walk(os.path.join(ROOT, "GitBook")):
-        for fn in sorted(fns):
-            if fn.endswith(".swift"):
-                swift_files.append(os.path.join(dp, fn))
+    for folder in ["GitBook", "GitBookTests", "GitBookUITests"]:
+        root_dir = os.path.join(ROOT, folder)
+        if not os.path.isdir(root_dir):
+            continue
+        for dp, _, fns in os.walk(root_dir):
+            for fn in sorted(fns):
+                if fn.endswith(".swift"):
+                    swift_files.append(os.path.join(dp, fn))
 
     for sf in swift_files:
         rel = os.path.relpath(sf, ROOT)

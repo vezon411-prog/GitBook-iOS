@@ -1,21 +1,21 @@
 import SwiftUI
 
-/// Top-Left `≡` Quick Filter & Appearance Drawer
+/// Top-Left `≡` Quick Filter & Live GitHub Rate Quota Drawer
 struct SideMenuSheet: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var rateLimitRemaining: Int?
+    @State private var rateSnapshot: GitHubRateSnapshot?
 
     var body: some View {
         NavigationStack {
             List {
-                Section("按编程语言筛选") {
+                Section("按编程语言筛选（作用于首页与热榜实时流）") {
                     let current = catalog.selectedLanguageFilter ?? "全部"
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(catalog.allAvailableLanguages(), id: \.self) { lang in
-                            let selected = (current == lang)
+                            let selected = (current.caseInsensitiveCompare(lang) == .orderedSame)
                             Button {
                                 GBHaptics.selection()
                                 catalog.selectedLanguageFilter = (lang == "全部") ? nil : lang
@@ -46,25 +46,34 @@ struct SideMenuSheet: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("数据源状态") {
+                Section("实时数据源状态") {
                     HStack {
                         Text("运行模式")
                         Spacer()
-                        Text(KeychainTokenStore.readToken() != nil ? "GitHub 已鉴权 (5000/h)" : "免登录直连 + 离线精选")
+                        Text(rateSnapshot?.isAuthenticated == true ? "GitHub 已鉴权 (5000/h)" : "免登录实时直连 + 离线缓存")
                             .font(.system(size: 13))
                             .foregroundStyle(GBTheme.secondaryText)
                     }
-                    if let rem = rateLimitRemaining {
+                    if let cr = rateSnapshot?.coreRemaining, let cl = rateSnapshot?.coreLimit {
                         HStack {
-                            Text("剩余实时配额")
+                            Text("核心接口配额")
                             Spacer()
-                            Text("\(rem) 次")
+                            Text("\(cr) / \(cl)")
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(GBTheme.secondaryText)
+                        }
+                    }
+                    if let sr = rateSnapshot?.searchRemaining, let sl = rateSnapshot?.searchLimit {
+                        HStack {
+                            Text("搜索接口配额")
+                            Spacer()
+                            Text("\(sr) / \(sl)")
                                 .font(.system(size: 13, design: .monospaced))
                                 .foregroundStyle(GBTheme.secondaryText)
                         }
                     }
                     HStack {
-                        Text("本地已收录仓库")
+                        Text("当前会话已加载仓库")
                         Spacer()
                         Text("\(catalog.catalogOrder.count) 个")
                             .font(.system(size: 13))
@@ -81,7 +90,7 @@ struct SideMenuSheet: View {
                 }
             }
             .task {
-                rateLimitRemaining = await GitHubAPIService.shared.lastRateLimitRemaining
+                rateSnapshot = await GitHubAPIService.shared.rateSnapshot()
             }
         }
     }

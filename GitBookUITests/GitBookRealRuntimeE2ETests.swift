@@ -1,10 +1,19 @@
 import XCTest
 
-/// 真实 iOS Simulator 运行环境三轮红蓝紫队端到端自动化实测与截图取证套件
+/// 真实 iOS Simulator 运行环境三轮红蓝紫队端到端自动化实测与截图取证套件 (v1.1.0 实时数据流版)
 final class GitBookRealRuntimeE2ETests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+    }
+
+    private func makeConfiguredApp(resetState: Bool) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = resetState ? ["--uitesting-reset"] : ["--uitesting"]
+        if let token = ProcessInfo.processInfo.environment["GB_GITHUB_TOKEN"], !token.isEmpty {
+            app.launchEnvironment["GB_GITHUB_TOKEN"] = token
+        }
+        return app
     }
 
     private func saveEvidenceScreenshot(_ name: String) {
@@ -19,118 +28,163 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         print("[SIM_EVIDENCE] Saved screenshot: gb_shot_\(name).png (\(shot.pngRepresentation.count) bytes)")
     }
 
-    // MARK: - 第一轮实机测试：小红书式首页双列瀑布流、频道切换、全局搜索与项目详情全屏截图捏合缩放
+    private func firstCardButton(in app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(format: "identifier BEGINSWITH 'card_cover_'")
+        return app.buttons.matching(predicate).firstMatch
+    }
 
-    func test01_Round1_HomeWaterfallSearchAndScreenshotLightbox() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset"]
+    // MARK: - 第一轮实机测试：首页实时 GitHub 瀑布流加载、下拉/重击换一批、频道实时切换、详情与 README/动态
+
+    func test01_Round1_LiveHomeFeedRefreshChannelsAndLiveDetailWorkspace() throws {
+        let app = makeConfiguredApp(resetState: true)
         app.launch()
 
-        // 1. 验证首页「发现 / 关注 / 最新」与频道栏渲染
+        // 1. 验证首页「发现 / 关注 / 最新」与频道栏渲染，且自动拉取真实 GitHub 瀑布流卡片
         let discoverTab = app.buttons["home_top_tab_发现"]
         XCTAssertTrue(discoverTab.waitForExistence(timeout: 10), "首页『发现』顶栏应正常加载")
         XCTAssertTrue(app.buttons["channel_chip_推荐"].exists)
         XCTAssertTrue(app.buttons["channel_chip_AI"].exists)
-        XCTAssertTrue(app.buttons["channel_chip_苹果"].exists)
+
+        let firstHomeCard = firstCardButton(in: app)
+        XCTAssertTrue(firstHomeCard.waitForExistence(timeout: 20), "首页应自动从 GitHub 拉取并渲染实时项目卡片")
+        let initialFirstID = firstHomeCard.identifier
+        print("[SIM_EVIDENCE] Initial live home card #1: \(initialFirstID)")
         saveEvidenceScreenshot("01_home_discover_waterfall")
 
-        // 2. 切换频道与打开右上角搜索页
-        app.buttons["channel_chip_AI"].tap()
-        XCTAssertTrue(app.buttons["card_cover_mochidiffusion/mochidiffusion"].waitForExistence(timeout: 5))
+        // 2. 触发「换一批」（重击当前『推荐』频道触发 seed 轮换刷新）
         app.buttons["channel_chip_推荐"].tap()
+        sleep(3)
+        let refreshedFirstCard = firstCardButton(in: app)
+        XCTAssertTrue(refreshedFirstCard.waitForExistence(timeout: 15), "换一批刷新后应展示新一批实时卡片")
+        print("[SIM_EVIDENCE] After refresh home card #1: \(refreshedFirstCard.identifier)")
+        saveEvidenceScreenshot("02_home_after_refresh_batch")
 
-        let searchBtn = app.buttons["home_search_btn"]
-        XCTAssertTrue(searchBtn.exists)
-        searchBtn.tap()
+        // 3. 切到 AI 频道验证频道实时拉取，再切到「最新」验证实时最新流
+        app.buttons["channel_chip_AI"].tap()
+        sleep(2)
+        XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 15), "AI 频道应实时拉取并展示项目卡片")
+        saveEvidenceScreenshot("03_home_ai_channel_live")
 
-        let cancelSearchBtn = app.buttons["search_cancel_btn"]
-        XCTAssertTrue(cancelSearchBtn.waitForExistence(timeout: 5))
-        saveEvidenceScreenshot("02_search_discovery_sheet")
-        cancelSearchBtn.tap()
+        app.buttons["home_top_tab_最新"].tap()
+        sleep(2)
+        XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 15), "最新 Tab 应实时拉取最新项目")
 
-        // 3. 点开 Mochi Diffusion 详情页 -> 核对中文导读 -> 点开右下角截图放大镜全屏预览
-        let mochiCard = app.buttons["card_cover_mochidiffusion/mochidiffusion"]
-        XCTAssertTrue(mochiCard.waitForExistence(timeout: 5))
-        mochiCard.tap()
+        // 4. 回到发现并点开第一张真实实时卡片 -> 核对详情页、全屏截图放大镜与 README/动态三子标签
+        discoverTab.tap()
+        let liveCard = firstCardButton(in: app)
+        XCTAssertTrue(liveCard.waitForExistence(timeout: 10))
+        liveCard.tap()
 
         let zoomBtn = app.buttons["detail_zoom_screenshot_btn"]
-        XCTAssertTrue(zoomBtn.waitForExistence(timeout: 5), "详情页截图放大按钮应存在")
+        XCTAssertTrue(zoomBtn.waitForExistence(timeout: 8), "详情页截图放大按钮应存在")
         XCTAssertTrue(app.buttons["detail_github_star_card"].exists, "详情页 GitHub Star 卡片应存在")
-        saveEvidenceScreenshot("03_detail_mochi_diffusion")
+        saveEvidenceScreenshot("04_live_project_detail")
 
         zoomBtn.tap()
         let closeLightboxBtn = app.buttons["lightbox_close_btn"]
-        XCTAssertTrue(closeLightboxBtn.waitForExistence(timeout: 5), "全屏大图预览应成功弹出")
-        saveEvidenceScreenshot("04_detail_screenshot_lightbox")
+        XCTAssertTrue(closeLightboxBtn.waitForExistence(timeout: 6), "全屏大图预览应成功弹出")
         closeLightboxBtn.tap()
 
-        app.buttons["detail_back_btn"].tap()
+        // 进入 README 与 动态（提交 / 版本 / 议题）
+        let openReadmeRow = app.buttons["detail_open_readme_row"]
+        if !openReadmeRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(openReadmeRow.waitForExistence(timeout: 5))
+        openReadmeRow.tap()
+        sleep(2)
+        saveEvidenceScreenshot("05_live_repo_readme")
+
+        let activityPill = app.buttons["seg_pill_动态"]
+        if activityPill.waitForExistence(timeout: 4) {
+            activityPill.tap()
+            let releasesSub = app.buttons["activity_subtab_版本"]
+            if releasesSub.waitForExistence(timeout: 4) {
+                releasesSub.tap()
+                sleep(1)
+            }
+            let issuesSub = app.buttons["activity_subtab_议题"]
+            if issuesSub.waitForExistence(timeout: 4) {
+                issuesSub.tap()
+                sleep(1)
+            }
+        }
     }
 
-    // MARK: - 第二轮实机测试：仓库源码目录树直达、子目录钻取、行号代码阅读器、README / 动态与五档开源热榜
+    // MARK: - 第二轮实机测试：真实热榜 + 语言筛选 + 全网实时搜索分页 + 源码目录树与代码阅读器
 
-    func test02_Round2_RepoSourceTreeCodeReaderAndTrendingRanks() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset"]
+    func test02_Round2_LiveTrendingLiveSearchAndSourceCodeReader() throws {
+        let app = makeConfiguredApp(resetState: true)
         app.launch()
 
-        // 1. 打开 LocalSend 详情页并直达「浏览源码与动态」
+        // 1. 切入「热榜」验证实时 1 天热榜 + Swift 语言快捷筛选 + 7 天 / 总榜切换
+        let trendingTab = app.buttons["tab_btn_热榜"]
+        XCTAssertTrue(trendingTab.waitForExistence(timeout: 10))
+        trendingTab.tap()
+
+        XCTAssertTrue(app.buttons["seg_pill_1 天"].waitForExistence(timeout: 5))
+        XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 20), "热榜『1 天』应自动拉取真实 GitHub 飙升项目")
+        saveEvidenceScreenshot("06_trending_live_daily")
+
+        let swiftChip = app.buttons["trending_lang_Swift"]
+        if swiftChip.waitForExistence(timeout: 4) {
+            swiftChip.tap()
+            sleep(2)
+            XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 15), "按 Swift 筛选热榜应正常渲染项目")
+            app.buttons["trending_lang_全部"].tap()
+        }
+
+        app.buttons["seg_pill_总榜"].tap()
+        XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 15), "总榜应实时拉取高星开源项目")
+
+        // 2. 打开全网实时搜索 -> 点击热门话题 #swiftui -> 核对实时检索结果与排序切换
+        let searchBtn = app.buttons["搜索开源热榜"]
+        XCTAssertTrue(searchBtn.waitForExistence(timeout: 5))
+        searchBtn.tap()
+
+        let hotTag = app.buttons["search_hot_tag_swiftui"]
+        XCTAssertTrue(hotTag.waitForExistence(timeout: 5))
+        hotTag.tap()
+
+        XCTAssertTrue(firstCardButton(in: app).waitForExistence(timeout: 18), "实时搜索 #swiftui 应返回 GitHub 真实仓库")
+        let starSortPill = app.buttons["seg_pill_最多 Star"]
+        if starSortPill.waitForExistence(timeout: 4) {
+            starSortPill.tap()
+            sleep(2)
+        }
+        saveEvidenceScreenshot("07_live_search_results")
+        app.buttons["search_cancel_btn"].tap()
+
+        // 3. 切入「收藏」打开 LocalSend 详情并钻取源码目录树 -> 打开代码阅读器
+        let favTab = app.buttons["tab_btn_收藏"]
+        XCTAssertTrue(favTab.waitForExistence(timeout: 5))
+        favTab.tap()
+
         let localSendCard = app.buttons["card_cover_localsend/localsend"]
-        XCTAssertTrue(localSendCard.waitForExistence(timeout: 10))
+        XCTAssertTrue(localSendCard.waitForExistence(timeout: 8))
         localSendCard.tap()
 
         let openSourceRow = app.buttons["detail_open_source_row"]
+        if !openSourceRow.isHittable { app.swipeUp() }
         XCTAssertTrue(openSourceRow.waitForExistence(timeout: 5))
         openSourceRow.tap()
 
-        // 2. 验证 f_011.png 同款源码目录树（.github、app、.fvmrc）
         let githubDirNode = app.buttons["repo_node_.github"]
-        XCTAssertTrue(githubDirNode.waitForExistence(timeout: 5), "localsend 源码根目录应包含 .github 文件夹")
-        saveEvidenceScreenshot("05_repo_localsend_source_tree")
-
-        // 钻取进入 .github 子目录并点开 dependabot.yml 代码阅读器
+        XCTAssertTrue(githubDirNode.waitForExistence(timeout: 6), "localsend 源码根目录应包含 .github 文件夹")
         githubDirNode.tap()
+
         let dependabotFile = app.buttons["repo_node_dependabot.yml"]
-        if dependabotFile.waitForExistence(timeout: 4) {
+        if dependabotFile.waitForExistence(timeout: 5) {
             dependabotFile.tap()
             let readerBack = app.buttons["source_reader_back_btn"]
             XCTAssertTrue(readerBack.waitForExistence(timeout: 5), "源码阅读器应展示带行号代码内容")
-            saveEvidenceScreenshot("06_source_file_code_reader")
+            saveEvidenceScreenshot("08_source_file_code_reader")
             readerBack.tap()
         }
-
-        // 切换查看 README 与 动态
-        if app.buttons["README"].exists {
-            app.buttons["README"].tap()
-            saveEvidenceScreenshot("07_repo_readme_markdown")
-        }
-        if app.buttons["动态"].exists {
-            app.buttons["动态"].tap()
-        }
-
-        // 返回首页并切入「热榜」（总榜 / 1 天 / 3 天 / 7 天 / 最新）
-        let repoBack = app.buttons["repo_back_btn"]
-        if repoBack.exists { repoBack.tap() }
-        if repoBack.exists { repoBack.tap() }
-        let detailBack = app.buttons["detail_back_btn"]
-        if detailBack.waitForExistence(timeout: 3) { detailBack.tap() }
-
-        let trendingTab = app.buttons["tab_btn_热榜"]
-        XCTAssertTrue(trendingTab.waitForExistence(timeout: 5))
-        trendingTab.tap()
-
-        XCTAssertTrue(app.buttons["总榜"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["7 天"].exists)
-        saveEvidenceScreenshot("08_trending_all_time_rank")
-        app.buttons["7 天"].tap()
-        app.buttons["总榜"].tap()
     }
 
-    // MARK: - 第三轮实机测试：收藏/喜欢/GitHub Star 三桶严格隔离、红底 [+] 新仓库收录与强杀进程冷重启持久化
+    // MARK: - 第三轮实机测试：收藏/喜欢/GitHub Star 三桶严格隔离、红底 [+] 收录与强杀冷重启持久化
 
     func test03_Round3_ThreeBucketIsolationCustomImportAndProcessKillPersistence() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset"]
+        let app = makeConfiguredApp(resetState: true)
         app.launch()
 
         // 1. 点击底部中央珊瑚红 [+] 收录新仓库 apple/swift-nio
@@ -151,20 +205,19 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         XCTAssertTrue(confirmImportBtn.isEnabled)
         confirmImportBtn.tap()
 
-        // 2. 切入「收藏」Tab，验证「收藏 / 喜欢 / GitHub Star」三桶隔离（新收录项目仅在『收藏』，绝不污染『喜欢』）
+        // 2. 切入「收藏」Tab，验证三桶严格隔离
         let favTab = app.buttons["tab_btn_收藏"]
-        XCTAssertTrue(favTab.waitForExistence(timeout: 6))
+        XCTAssertTrue(favTab.waitForExistence(timeout: 10))
         favTab.tap()
 
         let importedCard = app.buttons["card_cover_apple/swift-nio"]
-        XCTAssertTrue(importedCard.waitForExistence(timeout: 6), "新收录仓库应立即出现在『收藏』分桶")
+        XCTAssertTrue(importedCard.waitForExistence(timeout: 10), "新收录仓库应立即出现在『收藏』分桶")
         saveEvidenceScreenshot("09_favorites_isolated_buckets")
 
         let likeBucketPill = app.buttons["seg_pill_喜欢"]
         XCTAssertTrue(likeBucketPill.waitForExistence(timeout: 4))
         likeBucketPill.tap()
 
-        // 等待 0.26s 弹簧切换动画收束后校验『喜欢』分桶严格不含未点红心的新项目
         let disappearedPredicate = NSPredicate(format: "exists == false")
         let notInLikedExp = expectation(for: disappearedPredicate, evaluatedWith: importedCard, handler: nil)
         wait(for: [notInLikedExp], timeout: 4.0)
@@ -173,10 +226,9 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         bookmarkBucketPill.tap()
         XCTAssertTrue(importedCard.waitForExistence(timeout: 4))
 
-        // 3. 强杀进程并冷重启（不带 --uitesting-reset），验证外部新项目在冷重启后 100% 持久存活！
+        // 3. 强杀进程冷重启，验证持久化
         app.terminate()
-        let relaunchedApp = XCUIApplication()
-        relaunchedApp.launchArguments = []
+        let relaunchedApp = makeConfiguredApp(resetState: false)
         relaunchedApp.launch()
 
         let favTabAfterReboot = relaunchedApp.buttons["tab_btn_收藏"]
@@ -187,12 +239,13 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
             relaunchedApp.swipeUp()
         }
         XCTAssertTrue(
-            relaunchedCard.waitForExistence(timeout: 5),
+            relaunchedCard.waitForExistence(timeout: 6),
             "强杀进程冷重启后，用户收录的项目必须在收藏夹 100% 持久保留"
         )
 
         let profileTab = relaunchedApp.buttons["tab_btn_我的"]
         profileTab.tap()
+        sleep(1)
         saveEvidenceScreenshot("10_profile_after_cold_restart")
     }
 }

@@ -5,11 +5,12 @@ import SwiftUI
 struct RootTabShellView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
+    @ObservedObject var translator: TranslationCenter
 
     @State private var activeTab: AppRootTab = .home
     @State private var homeTopTab: HomeTopFeedTab = .discover
     @State private var homeChannel: DiscoveryChannel = .recommended
-    @State private var trendingPeriod: TrendingPeriod = .allTime
+    @State private var trendingPeriod: TrendingPeriod = .oneDay
     @State private var favoritesBucket: CollectionBucket = .bookmarked
 
     @State private var showingSubmitSheet = false
@@ -29,6 +30,7 @@ struct RootTabShellView: View {
                     HomeFeedView(
                         catalog: catalog,
                         engagement: engagement,
+                        translator: translator,
                         selectedTopTab: $homeTopTab,
                         selectedChannel: $homeChannel,
                         onOpenSideMenu: { showingSideMenu = true },
@@ -44,6 +46,7 @@ struct RootTabShellView: View {
                     TrendingRankView(
                         catalog: catalog,
                         engagement: engagement,
+                        translator: translator,
                         selectedPeriod: $trendingPeriod,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
@@ -58,6 +61,7 @@ struct RootTabShellView: View {
                     FavoritesView(
                         catalog: catalog,
                         engagement: engagement,
+                        translator: translator,
                         selectedBucket: $favoritesBucket,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
@@ -71,7 +75,9 @@ struct RootTabShellView: View {
                 NavigationStack {
                     ProfileView(
                         catalog: catalog,
-                        engagement: engagement
+                        engagement: engagement,
+                        translator: translator,
+                        onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
                     )
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         bottomTabBar
@@ -90,6 +96,7 @@ struct RootTabShellView: View {
             SearchDiscoveryView(
                 catalog: catalog,
                 engagement: engagement,
+                translator: translator,
                 initialQuery: route.initialQuery
             )
         }
@@ -98,7 +105,7 @@ struct RootTabShellView: View {
         }
     }
 
-    // MARK: - Exact 5-Item Xiaohongshu Bottom Bar (`f_008.png` & `f_013.png`)
+    // MARK: - Exact 5-Item Xiaohongshu Bottom Bar
 
     private var bottomTabBar: some View {
         VStack(spacing: 0) {
