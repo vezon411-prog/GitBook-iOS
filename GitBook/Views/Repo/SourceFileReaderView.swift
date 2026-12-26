@@ -113,26 +113,29 @@ struct SourceFileReaderView: View {
                 .padding(.top, 16)
                 .background(GBTheme.canvasBackground)
             } else {
-                ScrollView(wrapLines ? [.vertical] : [.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(codeLines.enumerated()), id: \.offset) { idx, line in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text("\(idx + 1)")
-                                    .font(.system(size: max(10.5, fontSize - 0.5), design: .monospaced))
-                                    .foregroundStyle(GBTheme.tertiaryText)
-                                    .frame(width: 34, alignment: .trailing)
+                GeometryReader { geo in
+                    ScrollView(wrapLines ? [.vertical] : [.vertical, .horizontal]) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(codeLines.enumerated()), id: \.offset) { idx, line in
+                                HStack(alignment: .top, spacing: 12) {
+                                    Text("\(idx + 1)")
+                                        .font(.system(size: max(10.5, fontSize - 0.5), design: .monospaced))
+                                        .foregroundStyle(GBTheme.tertiaryText)
+                                        .frame(width: 34, alignment: .trailing)
 
-                                Text(line.isEmpty ? " " : line)
-                                    .font(.system(size: fontSize, design: .monospaced))
-                                    .foregroundStyle(syntaxTint(for: line))
-                                    .fixedSize(horizontal: !wrapLines, vertical: true)
-                                    .textSelection(.enabled)
+                                    Text(line.isEmpty ? " " : line)
+                                        .font(.system(size: fontSize, design: .monospaced))
+                                        .foregroundStyle(syntaxTint(for: line))
+                                        .fixedSize(horizontal: !wrapLines, vertical: true)
+                                        .textSelection(.enabled)
+                                }
                             }
                         }
+                        .padding(14)
+                        .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
                     }
-                    .padding(14)
+                    .background(GBTheme.canvasBackground)
                 }
-                .background(GBTheme.canvasBackground)
             }
         }
         .background(GBTheme.cardSurface)
