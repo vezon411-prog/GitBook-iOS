@@ -47,13 +47,36 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
 
         let firstHomeCard = firstCardButton(in: app)
         XCTAssertTrue(firstHomeCard.waitForExistence(timeout: 20), "首页应自动从 GitHub 拉取并渲染实时项目卡片")
+        // 等待内置自动翻译批量完成（卡片英文简介自动翻成简体中文）
+        sleep(3)
         let initialFirstID = firstHomeCard.identifier
         print("[SIM_EVIDENCE] Initial live home card #1: \(initialFirstID)")
         saveEvidenceScreenshot("01_home_discover_waterfall")
 
-        // 2. 触发「换一批」（重击当前『推荐』频道触发 seed 轮换刷新）
-        app.buttons["channel_chip_推荐"].tap()
-        sleep(3)
+        // 1b. 验证小红书式「往下滑自动加载新推文」：连续上滑到底，收集滚过的所有卡片 ID，确认新批次自动续刷！
+        var seenCardIDs = Set<String>()
+        let cardQuery = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'card_cover_'"))
+        for _ in 0..<7 {
+            let countNow = min(cardQuery.count, 16)
+            for idx in 0..<countNow {
+                let el = cardQuery.element(boundBy: idx)
+                if el.exists { seenCardIDs.insert(el.identifier) }
+            }
+            app.swipeUp()
+            usleep(600_000)
+        }
+        sleep(2)
+        for idx in 0..<min(cardQuery.count, 16) {
+            let el = cardQuery.element(boundBy: idx)
+            if el.exists { seenCardIDs.insert(el.identifier) }
+        }
+        print("[SIM_EVIDENCE] Unique live cards seen during endless downward scroll: \(seenCardIDs.count)")
+        XCTAssertGreaterThanOrEqual(seenCardIDs.count, 8, "往下滑应自动无限续刷更多新项目卡片")
+        saveEvidenceScreenshot("01b_home_endless_scroll_loaded")
+
+        // 2. 触发「换一批」（二次点按底栏『首页』平滑回顶并自动换一批，像小红书一样！）
+        app.buttons["tab_btn_首页"].tap()
+        sleep(4)
         let refreshedFirstCard = firstCardButton(in: app)
         XCTAssertTrue(refreshedFirstCard.waitForExistence(timeout: 15), "换一批刷新后应展示新一批实时卡片")
         print("[SIM_EVIDENCE] After refresh home card #1: \(refreshedFirstCard.identifier)")
@@ -85,12 +108,13 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         XCTAssertTrue(closeLightboxBtn.waitForExistence(timeout: 6), "全屏大图预览应成功弹出")
         closeLightboxBtn.tap()
 
-        // 进入 README 与 动态（提交 / 版本 / 议题）
+        // 进入 README（自动全文翻译为中文）与 动态（提交 / 版本 / 议题）
         let openReadmeRow = app.buttons["detail_open_readme_row"]
         if !openReadmeRow.isHittable { app.swipeUp() }
         XCTAssertTrue(openReadmeRow.waitForExistence(timeout: 5))
         openReadmeRow.tap()
-        sleep(2)
+        sleep(4)
+        XCTAssertTrue(app.buttons["readme_translate_btn"].waitForExistence(timeout: 6), "README 页应提供内置全文翻译/原文切换按钮")
         saveEvidenceScreenshot("05_live_repo_readme")
 
         let activityPill = app.buttons["seg_pill_动态"]

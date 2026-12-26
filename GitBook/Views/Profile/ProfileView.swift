@@ -195,12 +195,10 @@ struct ProfileView: View {
 
                         Toggle(isOn: $translator.isAutoTranslateEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("自动翻译英文项目简介")
+                                Text("自带中文翻译（卡片 / 详情 / README / 动态）")
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(GBTheme.primaryText)
-                                Text(translator.isSupported
-                                     ? "使用 Apple iOS 端侧系统翻译，免费且保护隐私"
-                                     : "在 iOS 18+ 真机上自动启用系统端侧翻译")
+                                Text("内置免费多引擎自动翻译 · 已缓存 \(translator.cachedTranslationCount) 条译文 · 无需任何配置")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(GBTheme.secondaryText)
                             }
@@ -294,7 +292,7 @@ struct ProfileView: View {
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GBTheme.cardSurface))
 
-                    Text("GitBook v1.1.0 · 像刷小红书一样逛 GitHub")
+                    Text("GitBook v1.2.0 · 像刷小红书一样逛 GitHub")
                         .font(.system(size: 11.5))
                         .foregroundStyle(GBTheme.tertiaryText)
                         .padding(.top, 4)

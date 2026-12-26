@@ -184,4 +184,35 @@ final class GitBookCoreTests: XCTestCase {
         XCTAssertNotNil(reloaded.cachedExternalProjects[liveProj.id])
         XCTAssertEqual(reloaded.recentSearches, ["rust", "SwiftUI"])
     }
+
+    // MARK: - 6. Built-In Markdown Translation Splitter & Inline Code Protection
+
+    func testMarkdownTranslationSplitterPreservesCodeAndImages() {
+        let sample = """
+        # Fast Local AI
+        ![Demo](https://example.com/demo.png)
+        Run `git clone https://github.com/a/b` to install.
+        ```bash
+        echo "hello world"
+        ```
+        - Supports Apple Silicon natively
+        - 已经包含中文的条目跳过翻译
+        """
+        let segments = MarkdownTranslationSplitter.split(sample)
+        XCTAssertEqual(segments.count, 8)
+        XCTAssertEqual(segments[0], .translatable(prefix: "# ", body: "Fast Local AI"))
+        XCTAssertEqual(segments[1], .passthrough("![Demo](https://example.com/demo.png)"))
+        XCTAssertEqual(segments[2], .translatable(prefix: "", body: "Run `git clone https://github.com/a/b` to install."))
+        XCTAssertEqual(segments[3], .passthrough("```bash"))
+        XCTAssertEqual(segments[4], .passthrough("echo \"hello world\""))
+        XCTAssertEqual(segments[5], .passthrough("```"))
+        XCTAssertEqual(segments[6], .translatable(prefix: "- ", body: "Supports Apple Silicon natively"))
+        XCTAssertEqual(segments[7], .passthrough("- 已经包含中文的条目跳过翻译"))
+
+        let (masked, spans) = MarkdownTranslationSplitter.maskInlineCode("Run `git clone` and `swift build` now.")
+        XCTAssertEqual(masked, "Run [[C0]] and [[C1]] now.")
+        XCTAssertEqual(spans, ["`git clone`", "`swift build`"])
+        let restored = MarkdownTranslationSplitter.unmaskInlineCode("立即运行 [[C0]] 和 [[ C1 ]]。", spans: spans)
+        XCTAssertEqual(restored, "立即运行 `git clone` 和 `swift build`。")
+    }
 }

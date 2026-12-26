@@ -7,6 +7,7 @@ struct HomeFeedView: View {
     @ObservedObject var translator: TranslationCenter
     @Binding var selectedTopTab: HomeTopFeedTab
     @Binding var selectedChannel: DiscoveryChannel
+    var reselectTrigger: Int = 0
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void
 
@@ -39,68 +40,84 @@ struct HomeFeedView: View {
             }
             Divider().overlay(GBTheme.hairline)
 
-            ScrollView {
-                if let lang = catalog.selectedLanguageFilter, lang != "全部" {
-                    activeLanguageFilterChip(lang)
-                }
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    Color.clear.frame(height: 0).id("home_feed_top_anchor")
 
-                if let err = state.errorMessage {
-                    FeedNoticeBannerView(
-                        message: projects.isEmpty ? err : "\(err)（当前展示缓存内容）",
-                        isError: true,
-                        retryTitle: "重试"
-                    ) {
-                        Task {
-                            await catalog.refreshHome(
-                                topTab: selectedTopTab,
-                                channel: selectedChannel,
-                                engagement: engagement
-                            )
-                        }
+                    if let lang = catalog.selectedLanguageFilter, lang != "全部" {
+                        activeLanguageFilterChip(lang)
                     }
-                } else if let notice = state.statusNotice, !state.isRefreshing {
-                    FeedNoticeBannerView(message: notice, isError: false)
-                }
 
-                if projects.isEmpty && (state.isLoading || !state.hasLoadedLive) && !(selectedTopTab == .following && engagement.followedOwners.isEmpty) {
-                    WaterfallSkeletonGrid()
-                } else if projects.isEmpty {
-                    emptyFeedPlaceholder
-                } else {
-                    WaterfallMasonryGrid(
-                        projects: projects,
-                        translator: translator,
-                        isLikedProvider: { engagement.isLiked($0) },
-                        onToggleLike: { proj in
-                            engagement.toggleLike(for: proj.id, snapshot: proj)
-                        },
-                        onSelectProject: { proj in
-                            engagement.recordRecentView(proj.id, snapshot: proj)
-                            selectedProject = proj
-                        },
-                        hasMore: state.hasMore,
-                        isLoadingMore: state.isLoadingMore,
-                        loadMoreError: state.errorMessage,
-                        onLoadMore: {
+                    if let err = state.errorMessage {
+                        FeedNoticeBannerView(
+                            message: projects.isEmpty ? err : "\(err)（当前展示缓存内容）",
+                            isError: true,
+                            retryTitle: "重试"
+                        ) {
                             Task {
-                                await catalog.loadMoreHome(
+                                await catalog.refreshHome(
                                     topTab: selectedTopTab,
                                     channel: selectedChannel,
                                     engagement: engagement
                                 )
                             }
                         }
+                    } else if let notice = state.statusNotice, !state.isRefreshing {
+                        FeedNoticeBannerView(message: notice, isError: false)
+                    }
+
+                    if projects.isEmpty && (state.isLoading || !state.hasLoadedLive) && !(selectedTopTab == .following && engagement.followedOwners.isEmpty) {
+                        WaterfallSkeletonGrid()
+                    } else if projects.isEmpty {
+                        emptyFeedPlaceholder
+                    } else {
+                        WaterfallMasonryGrid(
+                            projects: projects,
+                            translator: translator,
+                            isLikedProvider: { engagement.isLiked($0) },
+                            onToggleLike: { proj in
+                                engagement.toggleLike(for: proj.id, snapshot: proj)
+                            },
+                            onSelectProject: { proj in
+                                engagement.recordRecentView(proj.id, snapshot: proj)
+                                selectedProject = proj
+                            },
+                            hasMore: state.hasMore,
+                            isLoadingMore: state.isLoadingMore,
+                            loadMoreError: state.errorMessage,
+                            onLoadMore: {
+                                Task {
+                                    await catalog.loadMoreHome(
+                                        topTab: selectedTopTab,
+                                        channel: selectedChannel,
+                                        engagement: engagement
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+                .background(GBTheme.canvasBackground)
+                .refreshable {
+                    GBHaptics.impact(.light)
+                    await catalog.refreshHome(
+                        topTab: selectedTopTab,
+                        channel: selectedChannel,
+                        engagement: engagement
                     )
                 }
-            }
-            .background(GBTheme.canvasBackground)
-            .refreshable {
-                GBHaptics.impact(.light)
-                await catalog.refreshHome(
-                    topTab: selectedTopTab,
-                    channel: selectedChannel,
-                    engagement: engagement
-                )
+                .onChange(of: reselectTrigger) { _ in
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        scrollProxy.scrollTo("home_feed_top_anchor", anchor: .top)
+                    }
+                    Task {
+                        await catalog.refreshHome(
+                            topTab: selectedTopTab,
+                            channel: selectedChannel,
+                            engagement: engagement
+                        )
+                    }
+                }
             }
         }
         .background(GBTheme.cardSurface)
@@ -130,24 +147,11 @@ struct HomeFeedView: View {
         }
     }
 
-    // MARK: - Xiaohongshu Top Navigation (`≡` | `关注  发现  最新` | `🔍`)
+    // MARK: - Xiaohongshu Top Navigation (`≡` | `关注  发现  最新` | `译中` `🔍`)
 
     private var topNavigationBar: some View {
-        HStack(spacing: 0) {
-            Button(action: onOpenSideMenu) {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(GBTheme.primaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("侧边筛选菜单")
-            .accessibilityIdentifier("home_side_menu_btn")
-
-            Spacer()
-
-            HStack(spacing: 24) {
+        ZStack {
+            HStack(spacing: 22) {
                 ForEach(HomeTopFeedTab.allCases) { tab in
                     let isSelected = (tab == selectedTopTab)
                     Button {
@@ -184,20 +188,35 @@ struct HomeFeedView: View {
                 }
             }
 
-            Spacer()
+            HStack(spacing: 0) {
+                Button(action: onOpenSideMenu) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(GBTheme.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("侧边筛选菜单")
+                .accessibilityIdentifier("home_side_menu_btn")
 
-            Button {
-                onOpenSearch(nil)
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(GBTheme.primaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                Spacer()
+
+                BuiltInTranslateToggleButton(translator: translator)
+
+                Button {
+                    onOpenSearch(nil)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(GBTheme.primaryText)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("搜索开源项目")
+                .accessibilityIdentifier("home_search_btn")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("搜索开源项目")
-            .accessibilityIdentifier("home_search_btn")
         }
         .padding(.horizontal, 8)
         .background(GBTheme.cardSurface)

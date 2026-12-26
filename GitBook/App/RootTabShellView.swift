@@ -16,6 +16,8 @@ struct RootTabShellView: View {
     @State private var showingSubmitSheet = false
     @State private var showingSideMenu = false
     @State private var activeSearchRoute: SearchRoute?
+    @State private var homeReselectTrigger: Int = 0
+    @State private var trendingReselectTrigger: Int = 0
 
     private struct SearchRoute: Identifiable {
         let id = UUID()
@@ -33,6 +35,7 @@ struct RootTabShellView: View {
                         translator: translator,
                         selectedTopTab: $homeTopTab,
                         selectedChannel: $homeChannel,
+                        reselectTrigger: homeReselectTrigger,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
                     )
@@ -48,6 +51,7 @@ struct RootTabShellView: View {
                         engagement: engagement,
                         translator: translator,
                         selectedPeriod: $trendingPeriod,
+                        reselectTrigger: trendingReselectTrigger,
                         onOpenSideMenu: { showingSideMenu = true },
                         onOpenSearch: { q in activeSearchRoute = SearchRoute(initialQuery: q) }
                     )
@@ -148,7 +152,13 @@ struct RootTabShellView: View {
     private func tabButton(tab: AppRootTab, icon: String, activeIcon: String) -> some View {
         let selected = (activeTab == tab)
         return Button {
-            guard activeTab != tab else { return }
+            if activeTab == tab {
+                // Xiaohongshu signature UX: tapping active Home/Trending tab scrolls back to top & refreshes a new batch!
+                GBHaptics.impact(.light)
+                if tab == .home { homeReselectTrigger &+= 1 }
+                if tab == .trending { trendingReselectTrigger &+= 1 }
+                return
+            }
             GBHaptics.selection()
             activeTab = tab
         } label: {

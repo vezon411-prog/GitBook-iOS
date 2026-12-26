@@ -18,6 +18,7 @@ struct ProjectDetailView: View {
     @State private var workspaceRoute: WorkspaceRoute?
     @State private var readmeGalleryURLs: [String] = []
     @State private var showOriginalEnglish: Bool = false
+    @State private var isTranslatingDetail: Bool = false
     @State private var copiedCloneToast: Bool = false
 
     private struct WorkspaceRoute: Identifiable, Hashable {
@@ -109,20 +110,54 @@ struct ProjectDetailView: View {
                                     .lineSpacing(5)
                             }
 
-                            if translatedZh != nil && !project.hasChineseEditorial {
-                                Button {
-                                    GBHaptics.selection()
-                                    showOriginalEnglish.toggle()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "translate")
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                        Text(showOriginalEnglish ? "已切换为英文原文 · 点击查看中文译文" : "已由端侧翻译为中文 · 查看英文原文")
-                                            .font(.system(size: 12, weight: .medium))
+                            if !project.hasChineseEditorial && !project.englishDescription.isEmpty {
+                                if let _ = translatedZh {
+                                    Button {
+                                        GBHaptics.selection()
+                                        showOriginalEnglish.toggle()
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "translate")
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                            Text(showOriginalEnglish ? "当前：英文原文 · 点击切换中文译文" : "自带翻译已译为中文 · 点击查看英文原文")
+                                                .font(.system(size: 12, weight: .medium))
+                                        }
+                                        .foregroundStyle(GBTheme.topicBlue)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(GBTheme.topicBlue.opacity(0.09)))
                                     }
-                                    .foregroundStyle(GBTheme.topicBlue)
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("detail_translate_toggle_btn")
+                                } else {
+                                    Button {
+                                        GBHaptics.selection()
+                                        Task {
+                                            isTranslatingDetail = true
+                                            _ = await translator.translateNow(project)
+                                            showOriginalEnglish = false
+                                            isTranslatingDetail = false
+                                        }
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            if isTranslatingDetail {
+                                                ProgressView().scaleEffect(0.7)
+                                            } else {
+                                                Image(systemName: "translate")
+                                                    .font(.system(size: 11.5, weight: .semibold))
+                                            }
+                                            Text(isTranslatingDetail ? "正在翻译为中文..." : "一键翻译中文简介")
+                                                .font(.system(size: 12, weight: .medium))
+                                        }
+                                        .foregroundStyle(GBTheme.topicBlue)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(GBTheme.topicBlue.opacity(0.09)))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(isTranslatingDetail)
+                                    .accessibilityIdentifier("detail_translate_toggle_btn")
                                 }
-                                .buttonStyle(.plain)
                             }
 
                             // Wrapping Blue Hashtags
@@ -228,7 +263,8 @@ struct ProjectDetailView: View {
         .gbNavigationDestination(item: $workspaceRoute) { route in
             RepoWorkspaceView(
                 project: project,
-                initialTab: route.tab
+                initialTab: route.tab,
+                translator: translator
             )
         }
         .fullScreenCover(isPresented: $showingLightbox) {
@@ -243,9 +279,13 @@ struct ProjectDetailView: View {
                 .presentationDetents([.height(230)])
         }
         .task(id: project.id) {
-            translator.request(project)
             async let hydrateTask: Void = catalog.hydrateRepositoryIfNeeded(project)
             async let mediaTask = ReadmeMediaResolver.shared.media(for: project)
+            if translator.isAutoTranslateEnabled && !project.hasChineseEditorial && translator.translatedDescription(for: project) == nil {
+                isTranslatingDetail = true
+                _ = await translator.translateNow(project)
+                isTranslatingDetail = false
+            }
             _ = await hydrateTask
             let media = await mediaTask
             if !Task.isCancelled && !media.gallery.isEmpty {

@@ -30,7 +30,7 @@ struct LiveSearchResult {
     let hasMore: Bool
 }
 
-/// Pure deterministic query planner for Discover, Latest, Following & Trending feeds.
+/// Pure deterministic query planner powering Xiaohongshu-style endless scrolling & fresh "换一批" rotations.
 enum FeedPlanBuilder {
     static func languageQualifier(_ language: String?) -> String {
         guard let language, !language.isEmpty, language != "全部" else { return "" }
@@ -41,35 +41,51 @@ enum FeedPlanBuilder {
     static func discoverPlan(channel: DiscoveryChannel, language: String?, seed: UInt64) -> [FeedSourceStep] {
         let lang = (language == nil || language == "全部") ? nil : language
         let langQ = languageQualifier(lang)
+        let d7 = GBDateQuery.daysAgo(7)
         let d14 = GBDateQuery.daysAgo(14)
         let d30 = GBDateQuery.daysAgo(30)
         let d45 = GBDateQuery.daysAgo(45)
         let d90 = GBDateQuery.daysAgo(90)
         let d180 = GBDateQuery.daysAgo(180)
-        let starFloor = lang == nil ? 120 : 25
+        let d365 = GBDateQuery.daysAgo(365)
+        let starFloor = lang == nil ? 100 : 20
 
         if channel == .recommended {
             var pool: [FeedSourceStep] = [
                 .trending(since: .daily, language: lang),
-                .search(query: "created:>\(d30) stars:>\(starFloor)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
+                .search(query: "created:>\(d30) stars:>\(starFloor)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
                 .trending(since: .weekly, language: lang),
-                .search(query: "stars:1000..15000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
+                .search(query: "stars:1000..15000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
                 .trending(since: .monthly, language: lang),
-                .search(query: "stars:>2500 pushed:>\(d14)\(langQ)", sort: "updated", perPage: 30, maxPages: 4),
-                .search(query: "created:>\(d90) stars:>\(lang == nil ? 350 : 60)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
-                .search(query: "stars:300..2500 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 30, maxPages: 4)
+                .search(query: "stars:>2500 pushed:>\(d14)\(langQ)", sort: "updated", perPage: 40, maxPages: 4),
+                .search(query: "created:>\(d90) stars:>\(lang == nil ? 300 : 50)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "stars:300..2500 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "stars:100..900 created:>\(d180)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "stars:15000..60000 pushed:>\(d90)\(langQ)", sort: "updated", perPage: 40, maxPages: 3)
             ]
+
+            // Zero-API-quota trending pages across popular languages fuel effortless infinite scrolling
+            if lang == nil {
+                var hotLangs = ["Swift", "Python", "TypeScript", "Rust", "Go", "JavaScript", "C++"]
+                var langRng = GBSeededGenerator(seed: seed &+ 0xA24BAED4963EE407)
+                hotLangs.shuffle(using: &langRng)
+                for l in hotLangs.prefix(4) {
+                    pool.append(.trending(since: seed % 2 == 0 ? .daily : .weekly, language: l))
+                }
+            }
 
             var topics = DiscoveryChannel.allTopicPool
             var rng = GBSeededGenerator(seed: seed &+ 0x517CC1B727220A95)
             topics.shuffle(using: &rng)
-            for topic in topics.prefix(12) {
+            let sortMode = (seed % 3 == 0) ? "updated" : "stars"
+            let pushedWindow = (seed % 2 == 0) ? d180 : d365
+            for topic in topics.prefix(16) {
                 pool.append(
                     .search(
-                        query: "topic:\(topic) stars:>\(lang == nil ? 200 : 30) pushed:>\(d180)\(langQ)",
-                        sort: "stars",
-                        perPage: 30,
-                        maxPages: 2
+                        query: "topic:\(topic) stars:>\(lang == nil ? 150 : 25) pushed:>\(pushedWindow)\(langQ)",
+                        sort: sortMode,
+                        perPage: 40,
+                        maxPages: 3
                     )
                 )
             }
@@ -78,8 +94,7 @@ enum FeedPlanBuilder {
                 return pool
             }
 
-            // On pull-to-refresh ("换一批"), deterministically shuffle & rotate away from daily trending
-            // so every pull visibly delivers a genuinely new top batch of repositories.
+            // On pull-to-refresh ("换一批") or endless rollover, deterministically shuffle & rotate away from seed 1
             var shuffleRng = GBSeededGenerator(seed: seed)
             var refreshed = pool
             refreshed.shuffle(using: &shuffleRng)
@@ -89,30 +104,44 @@ enum FeedPlanBuilder {
             return refreshed
         }
 
-        // Specific channel: every topic in channel.topicPool gets paginated, shuffled per refresh seed.
+        // Specific channel: every topic in channel.topicPool gets deeply paginated and shuffled per seed
         var topics = channel.topicPool
         if seed > 1 {
             var rng = GBSeededGenerator(seed: seed)
             topics.shuffle(using: &rng)
         }
         let sortMode: String = (seed % 2 == 0) ? "updated" : "stars"
-        let recencyClause = (seed % 3 == 0) ? " pushed:>\(d90)" : " pushed:>\(d180)"
+        let recencyClause: String = {
+            switch seed % 3 {
+            case 0: return " pushed:>\(d90)"
+            case 1: return " pushed:>\(d180)"
+            default: return " created:>\(d365)"
+            }
+        }()
 
         var steps: [FeedSourceStep] = topics.map { topic in
             .search(
                 query: "topic:\(topic) stars:>\(starFloor)\(recencyClause)\(langQ)",
                 sort: sortMode,
-                perPage: 30,
-                maxPages: 3
+                perPage: 40,
+                maxPages: 4
             )
         }
-        // Broad fallback at the tail so niche language + channel combinations still paginate deeply
+        // Broad fallback slots so even niche language + channel combinations scroll deeply
         if let primaryTopic = topics.first {
             steps.append(
                 .search(
                     query: "topic:\(primaryTopic) stars:>15\(langQ)",
                     sort: "stars",
-                    perPage: 30,
+                    perPage: 40,
+                    maxPages: 5
+                )
+            )
+            steps.append(
+                .search(
+                    query: "\(primaryTopic) pushed:>\(d7) stars:>10\(langQ)",
+                    sort: "updated",
+                    perPage: 40,
                     maxPages: 4
                 )
             )
@@ -127,13 +156,15 @@ enum FeedPlanBuilder {
         let d7 = GBDateQuery.daysAgo(7)
         let d14 = GBDateQuery.daysAgo(14)
         let d30 = GBDateQuery.daysAgo(30)
-        let minNew = lang == nil ? 25 : 5
+        let d60 = GBDateQuery.daysAgo(60)
+        let minNew = lang == nil ? 20 : 5
 
         let base: [FeedSourceStep] = [
-            .search(query: "created:>\(d14) stars:>\(minNew)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
-            .search(query: "created:>\(d7) stars:>\(max(3, minNew / 2))\(langQ)", sort: "updated", perPage: 30, maxPages: 4),
-            .search(query: "pushed:>\(d3) stars:>\(lang == nil ? 300 : 40)\(langQ)", sort: "updated", perPage: 30, maxPages: 4),
-            .search(query: "created:>\(d30) stars:>\(lang == nil ? 80 : 15)\(langQ)", sort: "stars", perPage: 30, maxPages: 4)
+            .search(query: "created:>\(d14) stars:>\(minNew)\(langQ)", sort: "stars", perPage: 40, maxPages: 5),
+            .search(query: "created:>\(d7) stars:>\(max(3, minNew / 2))\(langQ)", sort: "updated", perPage: 40, maxPages: 5),
+            .search(query: "pushed:>\(d3) stars:>\(lang == nil ? 250 : 35)\(langQ)", sort: "updated", perPage: 40, maxPages: 5),
+            .search(query: "created:>\(d30) stars:>\(lang == nil ? 60 : 12)\(langQ)", sort: "stars", perPage: 40, maxPages: 5),
+            .search(query: "created:>\(d60) stars:>\(lang == nil ? 120 : 20)\(langQ)", sort: "updated", perPage: 40, maxPages: 4)
         ]
         guard seed > 1, !base.isEmpty else { return base }
         let shift = Int((seed - 1) % UInt64(base.count))
@@ -149,58 +180,71 @@ enum FeedPlanBuilder {
         let lang = (language == nil || language == "全部") ? nil : language
         let langQ = languageQualifier(lang)
 
-        // GitHub Search ORs repeated `user:` qualifiers cleanly; batch 6 per query to stay well under query length limits.
         var steps: [FeedSourceStep] = []
         var idx = 0
         while idx < cleaned.count {
             let chunk = cleaned[idx..<min(cleaned.count, idx + 6)]
             let usersClause = chunk.map { "user:\($0)" }.joined(separator: " ")
-            steps.append(.search(query: "\(usersClause)\(langQ)", sort: "updated", perPage: 30, maxPages: 4))
+            steps.append(.search(query: "\(usersClause)\(langQ)", sort: "updated", perPage: 40, maxPages: 4))
             idx += 6
         }
         return steps
     }
 
-    static func trendingPlan(period: TrendingPeriod, language: String?) -> [FeedSourceStep] {
+    static func trendingPlan(period: TrendingPeriod, language: String?, seed: UInt64 = 1) -> [FeedSourceStep] {
         let lang = (language == nil || language == "全部") ? nil : language
         let langQ = languageQualifier(lang)
         let d2 = GBDateQuery.daysAgo(2)
         let d3 = GBDateQuery.daysAgo(3)
         let d7 = GBDateQuery.daysAgo(7)
         let d14 = GBDateQuery.daysAgo(14)
+        let d30 = GBDateQuery.daysAgo(30)
 
+        var steps: [FeedSourceStep]
         switch period {
         case .oneDay:
-            return [
+            steps = [
                 .trending(since: .daily, language: lang),
-                .search(query: "created:>\(d2) stars:>\(lang == nil ? 15 : 3)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
-                .search(query: "pushed:>\(d2) stars:>\(lang == nil ? 500 : 50)\(langQ)", sort: "stars", perPage: 30, maxPages: 3)
+                .search(query: "created:>\(d2) stars:>\(lang == nil ? 12 : 3)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "pushed:>\(d2) stars:>\(lang == nil ? 400 : 40)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .trending(since: .weekly, language: lang)
             ]
         case .threeDays:
-            return [
-                .search(query: "created:>\(d3) stars:>\(lang == nil ? 20 : 5)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
+            steps = [
+                .search(query: "created:>\(d3) stars:>\(lang == nil ? 15 : 4)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
                 .trending(since: .daily, language: lang),
-                .search(query: "created:>\(d7) stars:>\(lang == nil ? 40 : 8)\(langQ)", sort: "stars", perPage: 30, maxPages: 3)
+                .search(query: "created:>\(d7) stars:>\(lang == nil ? 35 : 8)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "pushed:>\(d3) stars:>\(lang == nil ? 600 : 50)\(langQ)", sort: "stars", perPage: 40, maxPages: 3)
             ]
         case .sevenDays:
-            return [
+            steps = [
                 .trending(since: .weekly, language: lang),
-                .search(query: "created:>\(d7) stars:>\(lang == nil ? 40 : 8)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
-                .trending(since: .monthly, language: lang)
+                .search(query: "created:>\(d7) stars:>\(lang == nil ? 35 : 8)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .trending(since: .monthly, language: lang),
+                .search(query: "created:>\(d14) stars:>\(lang == nil ? 80 : 15)\(langQ)", sort: "stars", perPage: 40, maxPages: 4)
             ]
         case .allTime:
             let primaryFloor = lang == nil ? 20_000 : 300
             let secondaryFloor = lang == nil ? 5_000 : 50
-            return [
-                .search(query: "stars:>\(primaryFloor)\(langQ)", sort: "stars", perPage: 30, maxPages: 6),
-                .search(query: "stars:>\(secondaryFloor)\(langQ)", sort: "stars", perPage: 30, maxPages: 4)
+            let deepFloor = lang == nil ? 1_000 : 15
+            steps = [
+                .search(query: "stars:>\(primaryFloor)\(langQ)", sort: "stars", perPage: 40, maxPages: 6),
+                .search(query: "stars:\(secondaryFloor)..\(primaryFloor)\(langQ)", sort: "stars", perPage: 40, maxPages: 5),
+                .search(query: "stars:\(deepFloor)..\(secondaryFloor)\(langQ)", sort: "stars", perPage: 40, maxPages: 4)
             ]
         case .latest:
-            return [
-                .search(query: "created:>\(d7) stars:>\(lang == nil ? 15 : 3)\(langQ)", sort: "stars", perPage: 30, maxPages: 4),
-                .search(query: "created:>\(d14) stars:>\(lang == nil ? 30 : 5)\(langQ)", sort: "updated", perPage: 30, maxPages: 4)
+            steps = [
+                .search(query: "created:>\(d7) stars:>\(lang == nil ? 12 : 3)\(langQ)", sort: "stars", perPage: 40, maxPages: 5),
+                .search(query: "created:>\(d14) stars:>\(lang == nil ? 25 : 5)\(langQ)", sort: "updated", perPage: 40, maxPages: 5),
+                .search(query: "created:>\(d30) stars:>\(lang == nil ? 50 : 10)\(langQ)", sort: "stars", perPage: 40, maxPages: 4)
             ]
         }
+
+        if seed > 1 && steps.count > 1 && period != .allTime {
+            let shift = Int((seed - 1) % UInt64(steps.count))
+            steps = Array(steps[shift...]) + Array(steps[..<shift])
+        }
+        return steps
     }
 }
 
@@ -214,6 +258,9 @@ final class CatalogCoordinator: ObservableObject {
     @Published var selectedLanguageFilter: String?
 
     private var feedEpoch: [String: UInt64] = [:]
+    /// Rolling memory of recently surfaced top-of-feed repo IDs so repeated "换一批" pulls stay fresh.
+    private var recentShownOrder: [String] = []
+    private var recentShownSet: Set<String> = []
 
     init() {
         var map: [String: RepoProject] = [:]
@@ -332,12 +379,10 @@ final class CatalogCoordinator: ObservableObject {
             return state.itemIDs.compactMap { merged.map[$0] }
         }
 
-        // While initial live load is in flight and cache is empty, let View display crisp skeleton cards.
         if state == nil || state?.isLoading == true {
             return []
         }
 
-        // Offline / error fallback: never leave the user with an empty broken page when offline.
         return offlineFallbackForHome(topTab: topTab, channel: channel, engagement: engagement, merged: merged)
     }
 
@@ -442,7 +487,7 @@ final class CatalogCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Live Feed Lifecycle (Initial Load, Pull-to-Refresh "换一批", Infinite Load More)
+    // MARK: - Live Feed Lifecycle (Initial Load, Pull-Down "换一批", Endless Scroll-Down Auto-Refresh)
 
     func loadHomeIfNeeded(topTab: HomeTopFeedTab, channel: DiscoveryChannel, engagement: UserEngagementStore) async {
         let key = homeFeedKey(topTab: topTab, channel: channel, followedOwners: engagement.followedOwners)
@@ -458,7 +503,7 @@ final class CatalogCoordinator: ObservableObject {
         }
         let owners = Array(engagement.followedOwners)
         let extraChannel: DiscoveryChannel? = (topTab == .discover) ? channel : nil
-        await ensureLoaded(key: key, extraChannel: extraChannel) { seed in
+        await ensureLoaded(key: key, extraChannel: extraChannel, endless: topTab != .following) { seed in
             self.homePlan(topTab: topTab, channel: channel, followedOwners: owners, seed: seed)
         }
     }
@@ -470,9 +515,8 @@ final class CatalogCoordinator: ObservableObject {
         }
         let owners = Array(engagement.followedOwners)
         let extraChannel: DiscoveryChannel? = (topTab == .discover) ? channel : nil
-        // Discover & Latest rotate seed on pull-to-refresh ("换一批"); Following re-fetches freshest updates.
         let rotateSeed = (topTab != .following)
-        await performRefresh(key: key, rotateSeed: rotateSeed, extraChannel: extraChannel) { seed in
+        await performRefresh(key: key, rotateSeed: rotateSeed, extraChannel: extraChannel, endless: topTab != .following) { seed in
             self.homePlan(topTab: topTab, channel: channel, followedOwners: owners, seed: seed)
         }
     }
@@ -481,7 +525,7 @@ final class CatalogCoordinator: ObservableObject {
         let key = homeFeedKey(topTab: topTab, channel: channel, followedOwners: engagement.followedOwners)
         let owners = Array(engagement.followedOwners)
         let extraChannel: DiscoveryChannel? = (topTab == .discover) ? channel : nil
-        await performLoadMore(key: key, extraChannel: extraChannel) { seed in
+        await performLoadMore(key: key, extraChannel: extraChannel, endless: topTab != .following) { seed in
             self.homePlan(topTab: topTab, channel: channel, followedOwners: owners, seed: seed)
         }
     }
@@ -489,24 +533,24 @@ final class CatalogCoordinator: ObservableObject {
     func loadTrendingIfNeeded(period: TrendingPeriod) async {
         let key = trendingFeedKey(period: period)
         let lang = selectedLanguageFilter
-        await ensureLoaded(key: key, extraChannel: nil) { _ in
-            FeedPlanBuilder.trendingPlan(period: period, language: lang)
+        await ensureLoaded(key: key, extraChannel: nil, endless: true) { seed in
+            FeedPlanBuilder.trendingPlan(period: period, language: lang, seed: seed)
         }
     }
 
     func refreshTrending(period: TrendingPeriod) async {
         let key = trendingFeedKey(period: period)
         let lang = selectedLanguageFilter
-        await performRefresh(key: key, rotateSeed: false, extraChannel: nil) { _ in
-            FeedPlanBuilder.trendingPlan(period: period, language: lang)
+        await performRefresh(key: key, rotateSeed: period != .allTime, extraChannel: nil, endless: true) { seed in
+            FeedPlanBuilder.trendingPlan(period: period, language: lang, seed: seed)
         }
     }
 
     func loadMoreTrending(period: TrendingPeriod) async {
         let key = trendingFeedKey(period: period)
         let lang = selectedLanguageFilter
-        await performLoadMore(key: key, extraChannel: nil) { _ in
-            FeedPlanBuilder.trendingPlan(period: period, language: lang)
+        await performLoadMore(key: key, extraChannel: nil, endless: true) { seed in
+            FeedPlanBuilder.trendingPlan(period: period, language: lang, seed: seed)
         }
     }
 
@@ -526,16 +570,32 @@ final class CatalogCoordinator: ObservableObject {
         }
     }
 
-    // MARK: - Core Paginated Engine
+    // MARK: - Core Endless Paginated Engine
+
+    private func recordRecentlyShown(_ ids: [String]) {
+        for id in ids.prefix(24) {
+            if recentShownSet.insert(id).inserted {
+                recentShownOrder.append(id)
+            }
+        }
+        if recentShownOrder.count > 320 {
+            let overflow = recentShownOrder.count - 320
+            let evicted = recentShownOrder.prefix(overflow)
+            recentShownOrder.removeFirst(overflow)
+            for id in evicted {
+                recentShownSet.remove(id)
+            }
+        }
+    }
 
     private func ensureLoaded(
         key: String,
         extraChannel: DiscoveryChannel?,
+        endless: Bool,
         planBuilder: @escaping (UInt64) -> [FeedSourceStep]
     ) async {
         var state = feeds[key] ?? FeedState()
 
-        // 1. Hydrate disk cache immediately so repeat launches feel instant even on slow networks.
         if !state.hasHydratedCache {
             state.hasHydratedCache = true
             if let snapshot = await FeedCacheStore.shared.load(key), !snapshot.items.isEmpty {
@@ -544,13 +604,12 @@ final class CatalogCoordinator: ObservableObject {
                 state.seed = snapshot.seed
                 state.planIndex = snapshot.planIndex
                 state.nextPage = snapshot.nextPage
-                state.hasMore = snapshot.hasMore
+                state.hasMore = endless ? true : snapshot.hasMore
                 state.lastUpdatedAt = snapshot.savedAt
             }
             feeds[key] = state
         }
 
-        // 2. Skip network hit if we already fetched live data in this session and have items.
         if state.hasLoadedLive && !state.itemIDs.isEmpty {
             return
         }
@@ -564,17 +623,18 @@ final class CatalogCoordinator: ObservableObject {
         let epoch = (feedEpoch[key] ?? 0) &+ 1
         feedEpoch[key] = epoch
 
-        let plan = planBuilder(state.seed)
         await fetchNextAvailableBatch(
             key: key,
             epoch: epoch,
-            plan: plan,
+            seed: state.seed,
+            planBuilder: planBuilder,
             startingPlanIndex: 0,
             startingPage: 1,
             replaceExisting: true,
             avoidLeadingIDs: [],
             extraChannel: extraChannel,
-            isRefresh: false
+            isRefresh: false,
+            endless: endless
         )
     }
 
@@ -582,13 +642,14 @@ final class CatalogCoordinator: ObservableObject {
         key: String,
         rotateSeed: Bool,
         extraChannel: DiscoveryChannel?,
+        endless: Bool,
         planBuilder: @escaping (UInt64) -> [FeedSourceStep]
     ) async {
         let epoch = (feedEpoch[key] ?? 0) &+ 1
         feedEpoch[key] = epoch
 
         var state = feeds[key] ?? FeedState()
-        let previousTopIDs = Set(state.itemIDs.prefix(16))
+        let previousTopIDs = Set(state.itemIDs.prefix(24)).union(recentShownSet)
         if rotateSeed {
             state.seed = state.seed &+ 1
         }
@@ -597,58 +658,78 @@ final class CatalogCoordinator: ObservableObject {
         state.statusNotice = nil
         feeds[key] = state
 
-        let plan = planBuilder(state.seed)
         await fetchNextAvailableBatch(
             key: key,
             epoch: epoch,
-            plan: plan,
+            seed: state.seed,
+            planBuilder: planBuilder,
             startingPlanIndex: 0,
             startingPage: 1,
             replaceExisting: true,
             avoidLeadingIDs: rotateSeed ? previousTopIDs : [],
             extraChannel: extraChannel,
-            isRefresh: true
+            isRefresh: true,
+            endless: endless
         )
     }
 
     private func performLoadMore(
         key: String,
         extraChannel: DiscoveryChannel?,
+        endless: Bool,
         planBuilder: @escaping (UInt64) -> [FeedSourceStep]
     ) async {
         var state = feeds[key] ?? FeedState()
-        guard !state.isLoading, !state.isRefreshing, !state.isLoadingMore, state.hasMore else { return }
+        guard !state.isLoading, !state.isRefreshing, !state.isLoadingMore else { return }
+        guard state.hasMore || endless else { return }
 
         let epoch = feedEpoch[key] ?? 0
         state.isLoadingMore = true
         state.errorMessage = nil
         feeds[key] = state
 
-        let plan = planBuilder(state.seed)
+        var currentSeed = state.seed
+        var startPlanIdx = state.planIndex
+        var startPage = state.nextPage
+
+        // Endless Xiaohongshu rollover: when a plan reaches its tail, spin up a brand-new seed automatically!
+        let currentPlan = planBuilder(currentSeed)
+        if endless && startPlanIdx >= currentPlan.count {
+            currentSeed = currentSeed &+ 1
+            startPlanIdx = 0
+            startPage = 1
+        }
+
         await fetchNextAvailableBatch(
             key: key,
             epoch: epoch,
-            plan: plan,
-            startingPlanIndex: state.planIndex,
-            startingPage: state.nextPage,
+            seed: currentSeed,
+            planBuilder: planBuilder,
+            startingPlanIndex: startPlanIdx,
+            startingPage: startPage,
             replaceExisting: false,
             avoidLeadingIDs: [],
             extraChannel: extraChannel,
-            isRefresh: false
+            isRefresh: false,
+            endless: endless
         )
     }
 
     private func fetchNextAvailableBatch(
         key: String,
         epoch: UInt64,
-        plan: [FeedSourceStep],
+        seed initialSeed: UInt64,
+        planBuilder: @escaping (UInt64) -> [FeedSourceStep],
         startingPlanIndex: Int,
         startingPage: Int,
         replaceExisting: Bool,
         avoidLeadingIDs: Set<String>,
         extraChannel: DiscoveryChannel?,
-        isRefresh: Bool
+        isRefresh: Bool,
+        endless: Bool
     ) async {
+        var activeSeed = initialSeed
+        var plan = planBuilder(activeSeed)
         guard !plan.isEmpty else {
             guard (feedEpoch[key] ?? 0) == epoch else { return }
             var state = feeds[key] ?? FeedState()
@@ -667,10 +748,22 @@ final class CatalogCoordinator: ObservableObject {
         var lastError: Error?
         var collected: [RepoProject] = []
         var attempts = 0
-        let maxAttempts = 5
+        let maxAttempts = 6
 
-        while planIdx < plan.count && attempts < maxAttempts {
+        while attempts < maxAttempts {
             if Task.isCancelled || (feedEpoch[key] ?? 0) != epoch { return }
+            if planIdx >= plan.count {
+                if endless {
+                    activeSeed = activeSeed &+ 1
+                    plan = planBuilder(activeSeed)
+                    planIdx = 0
+                    page = 1
+                    if plan.isEmpty { break }
+                } else {
+                    break
+                }
+            }
+
             attempts += 1
             let step = plan[planIdx]
 
@@ -705,10 +798,15 @@ final class CatalogCoordinator: ObservableObject {
                         collected = netNew
                         break
                     }
-                    // Every repo on this page was already rendered — advance smoothly to the next slot!
                     collected = []
                     continue
                 } else if !collected.isEmpty {
+                    // During "换一批", if nearly every returned item was just seen and we still have attempts, skip forward once
+                    let unseen = collected.filter { !avoidLeadingIDs.contains($0.id) }
+                    if isRefresh && unseen.count < 6 && attempts < 3 {
+                        collected = []
+                        continue
+                    }
                     break
                 }
             } catch is CancellationError {
@@ -745,6 +843,7 @@ final class CatalogCoordinator: ObservableObject {
         state.isLoading = false
         state.isRefreshing = false
         state.isLoadingMore = false
+        state.seed = activeSeed
 
         if !collected.isEmpty {
             absorbLiveRepositories(collected, extraChannel: extraChannel)
@@ -758,11 +857,12 @@ final class CatalogCoordinator: ObservableObject {
                     ordered.append(item.id)
                 }
                 state.itemIDs = ordered
+                recordRecentlyShown(ordered)
                 if isRefresh {
-                    let notice = "已换一批 · 加载 \(ordered.count) 个 GitHub 实时项目"
+                    let notice = "为你刷新了 \(ordered.count) 个全新开源项目"
                     state.statusNotice = notice
                     Task { [weak self] in
-                        try? await Task.sleep(nanoseconds: 3_200_000_000)
+                        try? await Task.sleep(nanoseconds: 2_800_000_000)
                         guard let self, self.feeds[key]?.statusNotice == notice else { return }
                         self.feeds[key]?.statusNotice = nil
                     }
@@ -776,7 +876,7 @@ final class CatalogCoordinator: ObservableObject {
 
             state.planIndex = planIdx
             state.nextPage = page
-            state.hasMore = planIdx < plan.count
+            state.hasMore = endless ? true : (planIdx < plan.count)
             state.hasLoadedLive = true
             state.errorMessage = nil
             state.lastUpdatedAt = Date()
@@ -801,7 +901,7 @@ final class CatalogCoordinator: ObservableObject {
             } else {
                 state.planIndex = planIdx
                 state.nextPage = page
-                state.hasMore = planIdx < plan.count
+                state.hasMore = endless ? true : (planIdx < plan.count)
             }
             feeds[key] = state
         }
@@ -810,7 +910,6 @@ final class CatalogCoordinator: ObservableObject {
     // MARK: - Single Repo Hydration, Live Search & Star Sync
 
     func hydrateRepositoryIfNeeded(_ project: RepoProject) async {
-        // Hydrate full metadata when scraped from trending or lacking license/defaultBranch/openIssues
         let needsHydration = project.defaultBranch.isEmpty
             || project.openIssuesCount == nil
             || project.pushedAtISO == nil
@@ -825,7 +924,7 @@ final class CatalogCoordinator: ObservableObject {
         sort: SearchSort = .bestMatch,
         language: String? = nil,
         page: Int = 1,
-        perPage: Int = 24
+        perPage: Int = 30
     ) async throws -> LiveSearchResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -864,6 +963,8 @@ final class CatalogCoordinator: ObservableObject {
     func clearFeedCaches() async {
         await FeedCacheStore.shared.clearAll()
         feeds.removeAll()
+        recentShownOrder.removeAll()
+        recentShownSet.removeAll()
     }
 
     func absorbLiveRepositories(_ incoming: [RepoProject], extraChannel: DiscoveryChannel?) {

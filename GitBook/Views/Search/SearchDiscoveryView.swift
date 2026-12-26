@@ -22,6 +22,7 @@ struct SearchDiscoveryView: View {
     @State private var hasExecutedLiveSearch = false
 
     @State private var directRepoLoading = false
+    @State private var translatedEnglishSuggestion: String?
     @State private var selectedProject: RepoProject?
     @State private var activeSearchTask: Task<Void, Never>?
     @State private var debounceTask: Task<Void, Never>?
@@ -140,6 +141,37 @@ struct SearchDiscoveryView: View {
                         } else {
                             if let slug = directSlugCandidate {
                                 directRepoQuickCard(owner: slug.owner, repo: slug.repo)
+                            }
+
+                            if let enSuggestion = translatedEnglishSuggestion,
+                               enSuggestion.caseInsensitiveCompare(trimmedQuery) != .orderedSame {
+                                Button {
+                                    GBHaptics.selection()
+                                    searchText = enSuggestion
+                                    translatedEnglishSuggestion = nil
+                                    runLiveSearch(recordHistory: true)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "translate")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(GBTheme.topicBlue)
+                                        Text("用英文关键词搜索全网：\(enSuggestion)")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(GBTheme.primaryText)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "arrow.right")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(GBTheme.topicBlue)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(GBTheme.cardSurface))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(GBTheme.topicBlue.opacity(0.25), lineWidth: 0.9))
+                                    .padding(.horizontal, 10)
+                                    .padding(.top, 8)
+                                }
+                                .buttonStyle(.plain)
                             }
 
                             if let err = searchError {
@@ -376,6 +408,7 @@ struct SearchDiscoveryView: View {
         hasExecutedLiveSearch = false
         isSearchingGitHub = false
         isLoadingMore = false
+        translatedEnglishSuggestion = nil
         lastExecutedKey = ""
     }
 
@@ -412,7 +445,17 @@ struct SearchDiscoveryView: View {
         isSearchingGitHub = true
         isLoadingMore = false
         searchError = nil
+        translatedEnglishSuggestion = nil
         currentPage = 1
+
+        if GBTextHeuristics.containsCJK(q) {
+            Task {
+                if let en = await BuiltInTranslatorService.shared.translateChineseQueryToEnglish(q),
+                   trimmedQuery == q {
+                    translatedEnglishSuggestion = en
+                }
+            }
+        }
 
         activeSearchTask = Task {
             do {

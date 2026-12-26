@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Screen 5: 仓库直达页 (`README / 源码 / 动态` — inline README images + system translation + live directory tree + Commits/Releases/Issues)
+/// Screen 5: 仓库直达页 (`README / 源码 / 动态` — 内置 README 全文翻译、源码树与动态三栏内置翻译)
 struct RepoWorkspaceView: View {
     let project: RepoProject
     let initialTab: RepoWorkspaceTab
+    @ObservedObject var translator: TranslationCenter
 
     private enum ActivitySubTab: String, CaseIterable, Identifiable {
         case commits = "提交"
@@ -22,12 +23,16 @@ struct RepoWorkspaceView: View {
     @State private var folderFetchTask: Task<Void, Never>?
 
     @State private var readmeMarkdown: String
+    @State private var translatedReadmeMarkdown: String?
+    @State private var showTranslatedReadme: Bool = false
+    @State private var isTranslatingReadme: Bool = false
+    @State private var readmeTranslateError: String?
     @State private var readmeBaseURL: String
     @State private var isLoadingReadme = false
     @State private var readmeError: String?
-    @State private var showingReadmeTranslate = false
 
     @State private var activitySubTab: ActivitySubTab = .commits
+    @State private var translateActivity: Bool
     @State private var commits: [RepoCommitEvent]
     @State private var isLoadingCommits = false
     @State private var commitsError: String?
@@ -42,13 +47,15 @@ struct RepoWorkspaceView: View {
     @State private var hasLoadedIssues = false
     @State private var issuesError: String?
 
-    init(project: RepoProject, initialTab: RepoWorkspaceTab = .source) {
+    init(project: RepoProject, initialTab: RepoWorkspaceTab = .source, translator: TranslationCenter) {
         self.project = project
         self.initialTab = initialTab
+        self.translator = translator
         _selectedTab = State(initialValue: initialTab)
         _readmeMarkdown = State(initialValue: project.seedReadmeMarkdown)
         _readmeBaseURL = State(initialValue: "https://raw.githubusercontent.com/\(project.owner)/\(project.name)/HEAD/")
         _commits = State(initialValue: project.seedCommits)
+        _translateActivity = State(initialValue: translator.isAutoTranslateEnabled)
 
         let sortedRoot = Self.sortNodes(project.seedRootFiles)
         _directoryStack = State(initialValue: [(title: project.defaultBranchLabel, path: "", nodes: sortedRoot)])
@@ -74,9 +81,16 @@ struct RepoWorkspaceView: View {
         return "\(filteredNodes.count) 项"
     }
 
-    private var readmePlainTextForTranslation: String {
-        let stripped = GBHTMLText.clean(readmeMarkdown)
-        return String(stripped.prefix(4000))
+    private var activeReadmeMarkdown: String {
+        if showTranslatedReadme, let zh = translatedReadmeMarkdown, !zh.isEmpty {
+            return zh
+        }
+        return readmeMarkdown
+    }
+
+    private var readmeNeedsTranslation: Bool {
+        let sample = String(GBHTMLText.clean(readmeMarkdown).prefix(600))
+        return !sample.isEmpty && !GBTextHeuristics.containsCJK(sample)
     }
 
     var body: some View {
@@ -106,7 +120,6 @@ struct RepoWorkspaceView: View {
         .gbNavigationDestination(item: $selectedFileNode) { fileNode in
             SourceFileReaderView(project: project, fileNode: fileNode)
         }
-        .modifier(GBTranslatePresentationModifier(isPresented: $showingReadmeTranslate, text: readmePlainTextForTranslation))
         .onDisappear {
             folderFetchTask?.cancel()
         }
@@ -115,6 +128,9 @@ struct RepoWorkspaceView: View {
         }
         .onChange(of: activitySubTab) { nextSubTab in
             Task { await loadActivitySubTabIfNeeded(nextSubTab) }
+        }
+        .onChange(of: translateActivity) { enabled in
+            if enabled { enqueueActivityTranslations() }
         }
     }
 
@@ -317,7 +333,7 @@ struct RepoWorkspaceView: View {
         }
     }
 
-    // MARK: - `README` Section (Inline Images + System Translation)
+    // MARK: - `README` Section (Inline Images + Built-In Full Chinese Translation)
 
     private var readmeSection: some View {
         ScrollView {
@@ -329,26 +345,38 @@ struct RepoWorkspaceView: View {
                             .font(.system(size: 12.5))
                             .foregroundStyle(GBTheme.secondaryText)
                     } else {
-                        Text("README.md")
+                        Text(showTranslatedReadme ? "README.md · 已译为中文" : "README.md")
                             .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(GBTheme.secondaryText)
+                            .foregroundStyle(showTranslatedReadme ? GBTheme.brandRed : GBTheme.secondaryText)
                     }
 
                     Spacer()
 
-                    if GBSystemTranslation.isPresentationAvailable && !readmeMarkdown.isEmpty {
+                    if !readmeMarkdown.isEmpty {
                         Button {
                             GBHaptics.selection()
-                            showingReadmeTranslate = true
+                            handleReadmeTranslateTap()
                         } label: {
-                            Label("系统翻译", systemImage: "translate")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(GBTheme.topicBlue)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(GBTheme.topicBlue.opacity(0.11)))
+                            HStack(spacing: 5) {
+                                if isTranslatingReadme {
+                                    ProgressView().scaleEffect(0.7)
+                                } else {
+                                    Image(systemName: "translate")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                Text(readmeTranslateButtonTitle)
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(showTranslatedReadme ? GBTheme.primaryText : .white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                Capsule().fill(showTranslatedReadme ? GBTheme.pillTrack : GBTheme.topicBlue)
+                            )
                         }
                         .buttonStyle(.plain)
+                        .disabled(isTranslatingReadme)
+                        .accessibilityIdentifier("readme_translate_btn")
                     }
                 }
 
@@ -357,9 +385,14 @@ struct RepoWorkspaceView: View {
                         Task { await loadLiveReadme() }
                     }
                 }
+                if let trErr = readmeTranslateError {
+                    FeedNoticeBannerView(message: trErr, isError: true, retryTitle: "重试翻译") {
+                        Task { await translateReadmeInline() }
+                    }
+                }
 
                 MarkdownDocumentView(
-                    markdown: readmeMarkdown,
+                    markdown: activeReadmeMarkdown,
                     baseURL: readmeBaseURL,
                     owner: project.owner,
                     repo: project.name
@@ -368,11 +401,51 @@ struct RepoWorkspaceView: View {
             .padding(16)
         }
         .refreshable {
+            translatedReadmeMarkdown = nil
+            showTranslatedReadme = false
             await loadLiveReadme()
         }
     }
 
-    // MARK: - `动态` Section (Commits / Releases / Issues)
+    private var readmeTranslateButtonTitle: String {
+        if isTranslatingReadme { return "全文翻译中..." }
+        if showTranslatedReadme { return "查看原文" }
+        return translatedReadmeMarkdown != nil ? "切回中文" : "翻译全文"
+    }
+
+    private func handleReadmeTranslateTap() {
+        if showTranslatedReadme {
+            showTranslatedReadme = false
+            return
+        }
+        if translatedReadmeMarkdown != nil {
+            showTranslatedReadme = true
+            return
+        }
+        Task { await translateReadmeInline() }
+    }
+
+    private func translateReadmeInline() async {
+        guard !isTranslatingReadme else { return }
+        isTranslatingReadme = true
+        readmeTranslateError = nil
+        do {
+            let translated = try await translator.translateReadme(repoID: project.id, markdown: readmeMarkdown)
+            if !Task.isCancelled {
+                translatedReadmeMarkdown = translated
+                showTranslatedReadme = true
+            }
+        } catch is CancellationError {
+            // Ignored
+        } catch {
+            if !Task.isCancelled {
+                readmeTranslateError = error.localizedDescription
+            }
+        }
+        if !Task.isCancelled { isTranslatingReadme = false }
+    }
+
+    // MARK: - `动态` Section (Commits / Releases / Issues + Built-In Translation Toggle)
 
     private var activitySection: some View {
         VStack(spacing: 0) {
@@ -393,7 +466,25 @@ struct RepoWorkspaceView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("activity_subtab_\(sub.rawValue)")
                 }
+
                 Spacer()
+
+                Button {
+                    GBHaptics.selection()
+                    translateActivity.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "translate")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(translateActivity ? "译中" : "原文")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(translateActivity ? GBTheme.topicBlue : GBTheme.secondaryText)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Capsule().fill(translateActivity ? GBTheme.topicBlue.opacity(0.11) : GBTheme.pillTrack))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
@@ -411,6 +502,13 @@ struct RepoWorkspaceView: View {
         }
     }
 
+    private func translatedText(key: String, original: String) -> String {
+        guard translateActivity, let zh = translator.translation(forKey: key), !zh.isEmpty else {
+            return original
+        }
+        return zh
+    }
+
     private var commitsListView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -425,6 +523,7 @@ struct RepoWorkspaceView: View {
                     emptyRow("暂无最近提交动态")
                 } else {
                     ForEach(commits) { commit in
+                        let trKey = "commit:\(project.id):\(commit.id)"
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 8) {
                                 Text(commit.shaShort)
@@ -450,7 +549,7 @@ struct RepoWorkspaceView: View {
                                     .foregroundStyle(GBTheme.tertiaryText)
                             }
 
-                            Text(commit.message)
+                            Text(translatedText(key: trKey, original: commit.message))
                                 .font(.system(size: 14.5, weight: .medium))
                                 .foregroundStyle(GBTheme.primaryText)
                                 .lineSpacing(2)
@@ -461,6 +560,11 @@ struct RepoWorkspaceView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
+                        .onAppear {
+                            if translateActivity {
+                                translator.requestText(key: trKey, text: commit.message)
+                            }
+                        }
 
                         Divider().overlay(GBTheme.hairline).padding(.leading, 16)
                     }
@@ -484,6 +588,8 @@ struct RepoWorkspaceView: View {
                     emptyRow("该仓库暂无公开 Release 版本")
                 } else {
                     ForEach(releases) { release in
+                        let bodyKey = "rel_body:\(project.id):\(release.id)"
+                        let cleanBody = release.body.map { GBHTMLText.clean($0) } ?? ""
                         let releaseContent = VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 8) {
                                 Text(release.tag_name)
@@ -517,8 +623,8 @@ struct RepoWorkspaceView: View {
                                     .foregroundStyle(GBTheme.primaryText)
                             }
 
-                            if let body = release.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(GBHTMLText.clean(body))
+                            if !cleanBody.isEmpty {
+                                Text(translatedText(key: bodyKey, original: cleanBody))
                                     .font(.system(size: 13))
                                     .foregroundStyle(GBTheme.secondaryText)
                                     .lineLimit(4)
@@ -528,6 +634,11 @@ struct RepoWorkspaceView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onAppear {
+                            if translateActivity && !cleanBody.isEmpty {
+                                translator.requestText(key: bodyKey, text: String(cleanBody.prefix(380)))
+                            }
+                        }
 
                         if let url = URL(string: release.html_url) {
                             Link(destination: url) { releaseContent }
@@ -558,6 +669,7 @@ struct RepoWorkspaceView: View {
                     emptyRow("当前暂无开放中的 Issues")
                 } else {
                     ForEach(issues) { issue in
+                        let titleKey = "issue:\(project.id):\(issue.id)"
                         let row = VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
                                 Image(systemName: "smallcircle.filled.circle")
@@ -579,7 +691,7 @@ struct RepoWorkspaceView: View {
                                 }
                             }
 
-                            Text(issue.title)
+                            Text(translatedText(key: titleKey, original: issue.title))
                                 .font(.system(size: 14.5, weight: .medium))
                                 .foregroundStyle(GBTheme.primaryText)
                                 .lineLimit(2)
@@ -593,6 +705,11 @@ struct RepoWorkspaceView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .onAppear {
+                            if translateActivity {
+                                translator.requestText(key: titleKey, text: issue.title)
+                            }
+                        }
 
                         if let url = URL(string: issue.html_url) {
                             Link(destination: url) { row }
@@ -607,6 +724,15 @@ struct RepoWorkspaceView: View {
             }
         }
         .refreshable { await loadLiveIssues(force: true) }
+    }
+
+    private func enqueueActivityTranslations() {
+        for commit in commits.prefix(12) {
+            translator.requestText(key: "commit:\(project.id):\(commit.id)", text: commit.message)
+        }
+        for issue in issues.prefix(12) {
+            translator.requestText(key: "issue:\(project.id):\(issue.id)", text: issue.title)
+        }
     }
 
     private func loadingRow(_ text: String) -> some View {
@@ -671,7 +797,13 @@ struct RepoWorkspaceView: View {
                 readmeError = error.localizedDescription
             }
         }
-        if !Task.isCancelled { isLoadingReadme = false }
+        if !Task.isCancelled {
+            isLoadingReadme = false
+            // Automatically translate English READMEs inline when built-in auto-translate is enabled!
+            if translator.isAutoTranslateEnabled && readmeNeedsTranslation && translatedReadmeMarkdown == nil {
+                await translateReadmeInline()
+            }
+        }
     }
 
     private func loadLiveCommits() async {
@@ -685,6 +817,7 @@ struct RepoWorkspaceView: View {
             )
             if !Task.isCancelled && !liveCommits.isEmpty {
                 commits = liveCommits
+                if translateActivity { enqueueActivityTranslations() }
             }
         } catch is CancellationError {
             // Ignored
@@ -734,6 +867,7 @@ struct RepoWorkspaceView: View {
             if !Task.isCancelled {
                 issues = fetched
                 hasLoadedIssues = true
+                if translateActivity { enqueueActivityTranslations() }
             }
         } catch is CancellationError {
             // Ignored

@@ -6,6 +6,7 @@ struct TrendingRankView: View {
     @ObservedObject var engagement: UserEngagementStore
     @ObservedObject var translator: TranslationCenter
     @Binding var selectedPeriod: TrendingPeriod
+    var reselectTrigger: Int = 0
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void
 
@@ -39,68 +40,78 @@ struct TrendingRankView: View {
 
             Divider().overlay(GBTheme.hairline)
 
-            ScrollView {
-                if let err = state.errorMessage {
-                    FeedNoticeBannerView(
-                        message: rankedProjects.isEmpty ? err : "\(err)（当前展示缓存榜单）",
-                        isError: true
-                    ) {
-                        Task { await catalog.refreshTrending(period: selectedPeriod) }
-                    }
-                } else if let notice = state.statusNotice, !state.isRefreshing {
-                    FeedNoticeBannerView(message: notice, isError: false)
-                }
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    Color.clear.frame(height: 0).id("trending_feed_top_anchor")
 
-                if rankedProjects.isEmpty && (state.isLoading || !state.hasLoadedLive) {
-                    WaterfallSkeletonGrid()
-                } else if rankedProjects.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "flame")
-                            .font(.system(size: 36))
-                            .foregroundStyle(GBTheme.tertiaryText)
-                        Text("该语言下暂无上榜项目")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(GBTheme.primaryText)
-                        Button {
-                            GBHaptics.selection()
-                            catalog.selectedLanguageFilter = nil
-                        } label: {
-                            Text("查看全部语言热榜")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 9)
-                                .background(Capsule().fill(GBTheme.brandRed))
+                    if let err = state.errorMessage {
+                        FeedNoticeBannerView(
+                            message: rankedProjects.isEmpty ? err : "\(err)（当前展示缓存榜单）",
+                            isError: true
+                        ) {
+                            Task { await catalog.refreshTrending(period: selectedPeriod) }
                         }
-                        .buttonStyle(.plain)
+                    } else if let notice = state.statusNotice, !state.isRefreshing {
+                        FeedNoticeBannerView(message: notice, isError: false)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 72)
-                } else {
-                    WaterfallMasonryGrid(
-                        projects: rankedProjects,
-                        translator: translator,
-                        isLikedProvider: { engagement.isLiked($0) },
-                        onToggleLike: { proj in
-                            engagement.toggleLike(for: proj.id, snapshot: proj)
-                        },
-                        onSelectProject: { proj in
-                            engagement.recordRecentView(proj.id, snapshot: proj)
-                            selectedProject = proj
-                        },
-                        hasMore: state.hasMore,
-                        isLoadingMore: state.isLoadingMore,
-                        loadMoreError: state.errorMessage,
-                        onLoadMore: {
-                            Task { await catalog.loadMoreTrending(period: selectedPeriod) }
+
+                    if rankedProjects.isEmpty && (state.isLoading || !state.hasLoadedLive) {
+                        WaterfallSkeletonGrid()
+                    } else if rankedProjects.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "flame")
+                                .font(.system(size: 36))
+                                .foregroundStyle(GBTheme.tertiaryText)
+                            Text("该语言下暂无上榜项目")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(GBTheme.primaryText)
+                            Button {
+                                GBHaptics.selection()
+                                catalog.selectedLanguageFilter = nil
+                            } label: {
+                                Text("查看全部语言热榜")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 9)
+                                    .background(Capsule().fill(GBTheme.brandRed))
+                            }
+                            .buttonStyle(.plain)
                         }
-                    )
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 72)
+                    } else {
+                        WaterfallMasonryGrid(
+                            projects: rankedProjects,
+                            translator: translator,
+                            isLikedProvider: { engagement.isLiked($0) },
+                            onToggleLike: { proj in
+                                engagement.toggleLike(for: proj.id, snapshot: proj)
+                            },
+                            onSelectProject: { proj in
+                                engagement.recordRecentView(proj.id, snapshot: proj)
+                                selectedProject = proj
+                            },
+                            hasMore: state.hasMore,
+                            isLoadingMore: state.isLoadingMore,
+                            loadMoreError: state.errorMessage,
+                            onLoadMore: {
+                                Task { await catalog.loadMoreTrending(period: selectedPeriod) }
+                            }
+                        )
+                    }
                 }
-            }
-            .background(GBTheme.canvasBackground)
-            .refreshable {
-                GBHaptics.impact(.light)
-                await catalog.refreshTrending(period: selectedPeriod)
+                .background(GBTheme.canvasBackground)
+                .refreshable {
+                    GBHaptics.impact(.light)
+                    await catalog.refreshTrending(period: selectedPeriod)
+                }
+                .onChange(of: reselectTrigger) { _ in
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        scrollProxy.scrollTo("trending_feed_top_anchor", anchor: .top)
+                    }
+                    Task { await catalog.refreshTrending(period: selectedPeriod) }
+                }
             }
         }
         .background(GBTheme.cardSurface)
@@ -123,36 +134,38 @@ struct TrendingRankView: View {
     }
 
     private var topHeaderBar: some View {
-        HStack {
-            Button(action: onOpenSideMenu) {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(GBTheme.primaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("侧边筛选菜单")
-
-            Spacer()
-
+        ZStack {
             Text("热榜")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(GBTheme.primaryText)
 
-            Spacer()
+            HStack(spacing: 0) {
+                Button(action: onOpenSideMenu) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(GBTheme.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("侧边筛选菜单")
 
-            Button {
-                onOpenSearch(nil)
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(GBTheme.primaryText)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                Spacer()
+
+                BuiltInTranslateToggleButton(translator: translator)
+
+                Button {
+                    onOpenSearch(nil)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(GBTheme.primaryText)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("搜索开源热榜")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("搜索开源热榜")
         }
         .padding(.horizontal, 8)
         .background(GBTheme.cardSurface)

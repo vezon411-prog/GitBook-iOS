@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// True 2-Column Height-Balanced Xiaohongshu Waterfall Masonry Grid with Infinite Pagination & On-Device Translation.
+/// True 2-Column Height-Balanced Xiaohongshu Waterfall Masonry Grid with Proactive Endless Auto-Scroll & Live Translation.
 struct WaterfallMasonryGrid: View {
     let projects: [RepoProject]
     @ObservedObject var translator: TranslationCenter
@@ -12,46 +12,53 @@ struct WaterfallMasonryGrid: View {
     var loadMoreError: String? = nil
     var onLoadMore: (() -> Void)? = nil
 
-    private var splitColumns: (left: [RepoProject], right: [RepoProject]) {
-        var left: [RepoProject] = []
-        var right: [RepoProject] = []
+    @State private var isBottomSentinelVisible: Bool = false
+
+    private var splitColumns: (left: [(index: Int, project: RepoProject)], right: [(index: Int, project: RepoProject)]) {
+        var left: [(Int, RepoProject)] = []
+        var right: [(Int, RepoProject)] = []
         var leftHeight: Double = 0
         var rightHeight: Double = 0
 
-        for proj in projects {
+        for (idx, proj) in projects.enumerated() {
+            // Use immutable source length + coverHeightRatio so live Chinese translations never shift cards across columns!
             let textExtra = proj.chineseHeadline.count > 14 ? 0.34 : 0.24
             let est = proj.coverHeightRatio + textExtra
             if leftHeight <= rightHeight {
-                left.append(proj)
+                left.append((idx, proj))
                 leftHeight += est
             } else {
-                right.append(proj)
+                right.append((idx, proj))
                 rightHeight += est
             }
         }
         return (left, right)
     }
 
-    private var tailTriggerIDs: Set<String> {
-        Set(projects.suffix(4).map(\.id))
+    private var prefetchThresholdIndex: Int {
+        max(0, projects.count - 10)
+    }
+
+    private var sentinelTriggerKey: String {
+        "\(projects.count)|\(isLoadingMore)|\(hasMore)|\(isBottomSentinelVisible)|\(loadMoreError ?? "")"
     }
 
     var body: some View {
         let cols = splitColumns
-        let triggerIDs = tailTriggerIDs
+        let threshold = prefetchThresholdIndex
 
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 9) {
                 LazyVStack(spacing: 9) {
-                    ForEach(cols.left) { project in
-                        cardRow(project: project, isTail: triggerIDs.contains(project.id))
+                    ForEach(cols.left, id: \.project.id) { entry in
+                        cardRow(project: entry.project, index: entry.index, prefetchThreshold: threshold)
                     }
                 }
                 .frame(maxWidth: .infinity)
 
                 LazyVStack(spacing: 9) {
-                    ForEach(cols.right) { project in
-                        cardRow(project: project, isTail: triggerIDs.contains(project.id))
+                    ForEach(cols.right, id: \.project.id) { entry in
+                        cardRow(project: entry.project, index: entry.index, prefetchThreshold: threshold)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -59,12 +66,37 @@ struct WaterfallMasonryGrid: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
+            // Bottom continuous auto-load sentinel (re-triggers immediately if user is already at bottom when a batch completes!)
+            if onLoadMore != nil {
+                Color.clear
+                    .frame(height: 1)
+                    .onAppear {
+                        isBottomSentinelVisible = true
+                        triggerAutoLoadIfReady()
+                    }
+                    .onDisappear {
+                        isBottomSentinelVisible = false
+                    }
+                    .task(id: sentinelTriggerKey) {
+                        if isBottomSentinelVisible && hasMore && !isLoadingMore && loadMoreError == nil {
+                            onLoadMore?()
+                        }
+                    }
+            }
+
             paginationFooter
         }
         .padding(.bottom, 22)
+        .onChange(of: projects.first?.id) { _ in
+            // Immediately batch-translate the first visible screen of cards right after refresh/load
+            translator.requestBatch(Array(projects.prefix(10)))
+        }
+        .onAppear {
+            translator.requestBatch(Array(projects.prefix(10)))
+        }
     }
 
-    private func cardRow(project: RepoProject, isTail: Bool) -> some View {
+    private func cardRow(project: RepoProject, index: Int, prefetchThreshold: Int) -> some View {
         ProjectWaterfallCardView(
             project: project,
             headline: translator.displayHeadline(for: project),
@@ -73,11 +105,22 @@ struct WaterfallMasonryGrid: View {
             onTapCard: { onSelectProject(project) }
         )
         .onAppear {
+            // Translate this card + eagerly pre-translate the next 4 upcoming cards so scrolling shows Chinese immediately
             translator.request(project)
-            if isTail && hasMore && !isLoadingMore {
+            let lookaheadEnd = min(projects.count, index + 5)
+            if index + 1 < lookaheadEnd {
+                translator.requestBatch(Array(projects[(index + 1)..<lookaheadEnd]))
+            }
+            // Proactive Xiaohongshu infinite prefetch: start fetching next 40 repos ~10 cards before the bottom
+            if index >= prefetchThreshold && hasMore && !isLoadingMore && loadMoreError == nil {
                 onLoadMore?()
             }
         }
+    }
+
+    private func triggerAutoLoadIfReady() {
+        guard hasMore && !isLoadingMore && loadMoreError == nil else { return }
+        onLoadMore?()
     }
 
     @ViewBuilder
@@ -86,7 +129,7 @@ struct WaterfallMasonryGrid: View {
             if isLoadingMore {
                 HStack(spacing: 8) {
                     ProgressView().scaleEffect(0.85)
-                    Text("正在从 GitHub 加载更多项目...")
+                    Text("正在自动发现更多新项目...")
                         .font(.system(size: 12.5))
                         .foregroundStyle(GBTheme.secondaryText)
                 }
@@ -103,7 +146,7 @@ struct WaterfallMasonryGrid: View {
                         GBHaptics.selection()
                         onLoadMore?()
                     } label: {
-                        Text("点击重试加载更多")
+                        Text("点击继续加载新内容")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(GBTheme.brandRed)
                             .padding(.horizontal, 14)
@@ -115,23 +158,21 @@ struct WaterfallMasonryGrid: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
             } else if hasMore {
-                Button {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 12))
+                    Text("继续下滑，自动加载更多新鲜开源项目")
+                        .font(.system(size: 12))
+                }
+                .foregroundStyle(GBTheme.tertiaryText)
+                .padding(.vertical, 16)
+                .onTapGesture {
                     GBHaptics.selection()
                     onLoadMore?()
-                } label: {
-                    Text("加载更多 GitHub 开源项目")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(GBTheme.secondaryText)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(GBTheme.cardSurface))
-                        .overlay(Capsule().stroke(GBTheme.hairline, lineWidth: 0.8))
                 }
-                .buttonStyle(.plain)
-                .padding(.vertical, 16)
                 .accessibilityIdentifier("feed_load_more_btn")
             } else if !projects.isEmpty {
-                Text("— 已展示全部 \(projects.count) 个项目 · 下拉换一批 —")
+                Text("— 已浏览 \(projects.count) 个项目 · 下拉换一批 —")
                     .font(.system(size: 11.5))
                     .foregroundStyle(GBTheme.tertiaryText)
                     .padding(.vertical, 18)
@@ -376,6 +417,36 @@ struct FeedNoticeBannerView: View {
         )
         .padding(.horizontal, 10)
         .padding(.top, 8)
+    }
+}
+
+/// Compact one-tap built-in translation toggle pill (`中` / `原`) usable in top navigation bars.
+struct BuiltInTranslateToggleButton: View {
+    @ObservedObject var translator: TranslationCenter
+
+    var body: some View {
+        Button {
+            GBHaptics.selection()
+            translator.isAutoTranslateEnabled.toggle()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "translate")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(translator.isAutoTranslateEnabled ? "中" : "原")
+                    .font(.system(size: 11.5, weight: .bold))
+            }
+            .foregroundStyle(translator.isAutoTranslateEnabled ? GBTheme.brandRed : GBTheme.secondaryText)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                Capsule().fill(translator.isAutoTranslateEnabled ? GBTheme.brandRed.opacity(0.11) : GBTheme.pillTrack)
+            )
+            .frame(minWidth: 40, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(translator.isAutoTranslateEnabled ? "关闭自动中文翻译" : "开启自动中文翻译")
+        .accessibilityIdentifier("global_translate_toggle_btn")
     }
 }
 
