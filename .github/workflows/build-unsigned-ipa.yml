@@ -8,7 +8,7 @@ on:
 jobs:
   build-and-test-gitbook:
     name: Compile Release Unsigned IPA & Run Real iOS Simulator Unit + 3-Round E2E
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
