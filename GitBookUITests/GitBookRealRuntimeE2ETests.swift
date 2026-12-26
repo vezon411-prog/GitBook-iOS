@@ -108,13 +108,13 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         XCTAssertTrue(closeLightboxBtn.waitForExistence(timeout: 6), "全屏大图预览应成功弹出")
         closeLightboxBtn.tap()
 
-        // 进入 README（自动全文翻译为中文）与 动态（提交 / 版本 / 议题）
+        // 先向上轻滑避开底部互动栏，再进入 README（自动全文翻译为中文）与 动态（提交 / 版本 / 议题）
+        app.swipeUp()
         let openReadmeRow = app.buttons["detail_open_readme_row"]
-        if !openReadmeRow.isHittable { app.swipeUp() }
         XCTAssertTrue(openReadmeRow.waitForExistence(timeout: 5))
         openReadmeRow.tap()
+        XCTAssertTrue(app.buttons["readme_translate_btn"].waitForExistence(timeout: 8), "README 页应提供内置全文翻译/原文切换按钮")
         sleep(4)
-        XCTAssertTrue(app.buttons["readme_translate_btn"].waitForExistence(timeout: 6), "README 页应提供内置全文翻译/原文切换按钮")
         saveEvidenceScreenshot("05_live_repo_readme")
 
         let activityPill = app.buttons["seg_pill_动态"]

@@ -551,7 +551,7 @@ final class TranslationCenter: ObservableObject {
         if isDrainingCloud { return }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 60_000_000)
             guard let self, !Task.isCancelled else { return }
             await self.drainCloudQueue()
         }
@@ -567,7 +567,7 @@ final class TranslationCenter: ObservableObject {
         }
 
         while isAutoTranslateEnabled && !pending.isEmpty {
-            let batchCount = min(8, pending.count)
+            let batchCount = min(10, pending.count)
             let batch = Array(pending.prefix(batchCount))
             pending.removeFirst(batchCount)
 
