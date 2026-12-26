@@ -36,7 +36,7 @@ struct WaterfallMasonryGrid: View {
     }
 
     private var prefetchThresholdIndex: Int {
-        max(0, projects.count - 10)
+        max(0, projects.count - 6)
     }
 
     private var sentinelTriggerKey: String {

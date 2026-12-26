@@ -256,8 +256,10 @@ struct RepoProject: Identifiable, Codable, Equatable, Hashable {
     }
     var formattedStars: String { GBFormatters.formatStars(stars) }
 
-    /// Hand-written Chinese editorial (curated catalog or user-authored import).
-    var hasChineseEditorial: Bool { GBTextHeuristics.containsCJK(chineseHeadline) }
+    /// True for curated/native Chinese headlines (not English-first bilingual descriptions with a trailing Chinese tagline).
+    var hasChineseEditorial: Bool {
+        GBTextHeuristics.containsCJK(chineseHeadline) && !GBTextHeuristics.isMostlyLatin(chineseHeadline)
+    }
 
     var defaultBranchLabel: String {
         (defaultBranch.isEmpty || defaultBranch == "HEAD") ? "默认分支" : defaultBranch

@@ -375,15 +375,16 @@ actor GitHubAPIService {
         }
     }
 
-    /// Search API allows 10 (anonymous) / 30 (authenticated) requests per minute: queue briefly instead of failing.
+    /// Search API allows 10 (anonymous) / 30 (authenticated) requests per minute:
+    /// Wait briefly only if reset is within 5 seconds; otherwise throw immediately so UI never stalls and can fall back to zero-quota trending.
     private func awaitSearchQuota() async throws {
         guard let remaining = searchRemaining, remaining <= 0, let resetAt = searchResetAt else { return }
-        let wait = resetAt.timeIntervalSinceNow + 1
+        let wait = resetAt.timeIntervalSinceNow + 0.5
         if wait <= 0 {
             searchRemaining = nil
             return
         }
-        if wait > 65 {
+        if wait > 5.0 {
             throw GitHubAPIError.rateLimited(resetAt: resetAt)
         }
         try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))

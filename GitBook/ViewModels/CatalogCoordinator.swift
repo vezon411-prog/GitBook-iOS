@@ -53,15 +53,15 @@ enum FeedPlanBuilder {
         if channel == .recommended {
             var pool: [FeedSourceStep] = [
                 .trending(since: .daily, language: lang),
-                .search(query: "created:>\(d30) stars:>\(starFloor)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
                 .trending(since: .weekly, language: lang),
-                .search(query: "stars:1000..15000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
+                .search(query: "created:>\(d30) stars:>\(starFloor)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
                 .trending(since: .monthly, language: lang),
-                .search(query: "stars:>2500 pushed:>\(d14)\(langQ)", sort: "updated", perPage: 40, maxPages: 4),
-                .search(query: "created:>\(d90) stars:>\(lang == nil ? 300 : 50)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
-                .search(query: "stars:300..2500 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
-                .search(query: "stars:100..900 created:>\(d180)\(langQ)", sort: "stars", perPage: 40, maxPages: 4),
-                .search(query: "stars:15000..60000 pushed:>\(d90)\(langQ)", sort: "updated", perPage: 40, maxPages: 3)
+                .search(query: "stars:1000..15000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:>2500 pushed:>\(d14)\(langQ)", sort: "updated", perPage: 50, maxPages: 4),
+                .search(query: "created:>\(d90) stars:>\(lang == nil ? 300 : 50)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:300..2500 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:100..900 created:>\(d180)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:15000..60000 pushed:>\(d90)\(langQ)", sort: "updated", perPage: 50, maxPages: 3)
             ]
 
             // Zero-API-quota trending pages across popular languages fuel effortless infinite scrolling
@@ -826,6 +826,15 @@ final class CatalogCoordinator: ObservableObject {
                 }
                 if let apiErr = error as? GitHubAPIError {
                     if apiErr.isRateLimited {
+                        // Search API is cooling down: jump straight to the next ZERO-QUOTA trending step if available!
+                        if let nextTrendingOffset = plan[(planIdx + 1)...].firstIndex(where: {
+                            if case .trending = $0 { return true }
+                            return false
+                        }) {
+                            planIdx = nextTrendingOffset
+                            page = 1
+                            continue
+                        }
                         break
                     }
                     if case .httpError(let code) = apiErr, code == 422 {

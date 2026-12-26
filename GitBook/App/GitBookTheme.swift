@@ -251,7 +251,7 @@ enum GBTextHeuristics {
         }
     }
 
-    /// True when the text is predominantly Latin letters (safe to send to an en -> zh translator).
+    /// True when the text is predominantly Latin letters (safe to send to an en -> zh translator, including English-first bilingual descriptions).
     static func isMostlyLatin(_ text: String) -> Bool {
         var letters = 0
         var latin = 0
@@ -260,7 +260,7 @@ enum GBTextHeuristics {
             if scalar.value < 0x250 { latin += 1 }
         }
         guard letters >= 3 else { return false }
-        return Double(latin) / Double(letters) > 0.85
+        return Double(latin) / Double(letters) > 0.72
     }
 }
 

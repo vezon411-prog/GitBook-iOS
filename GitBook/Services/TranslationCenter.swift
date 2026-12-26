@@ -519,7 +519,7 @@ final class TranslationCenter: ObservableObject {
     func translateTextNow(key: String, text rawText: String) async -> String? {
         if let existing = translations[key], !existing.isEmpty { return existing }
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(800))
-        guard text.count >= 4, !GBTextHeuristics.containsCJK(text) else { return nil }
+        guard text.count >= 4, GBTextHeuristics.isMostlyLatin(text) else { return nil }
         guard let zh = await BuiltInTranslatorService.shared.translateSingle(text), !zh.isEmpty else {
             return nil
         }
@@ -540,7 +540,7 @@ final class TranslationCenter: ObservableObject {
         guard isAutoTranslateEnabled else { return }
         guard translations[key] == nil, !queuedIDs.contains(key), !attemptedIDs.contains(key) else { return }
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(550))
-        guard text.count >= 4, !GBTextHeuristics.containsCJK(text), GBTextHeuristics.isMostlyLatin(text) else { return }
+        guard text.count >= 4, GBTextHeuristics.isMostlyLatin(text) else { return }
         queuedIDs.insert(key)
         pending.append(TranslationJob(id: key, text: text))
         scheduleBatchDrain()
