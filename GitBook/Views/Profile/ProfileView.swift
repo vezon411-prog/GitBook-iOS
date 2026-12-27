@@ -292,7 +292,7 @@ struct ProfileView: View {
                     .padding(16)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(GBTheme.cardSurface))
 
-                    Text("GitBook v1.2.0 · 像刷小红书一样逛 GitHub")
+                    Text("GitBook v1.3.0 · 像刷小红书一样逛 GitHub")
                         .font(.system(size: 11.5))
                         .foregroundStyle(GBTheme.tertiaryText)
                         .padding(.top, 4)

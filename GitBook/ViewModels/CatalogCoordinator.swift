@@ -51,53 +51,58 @@ enum FeedPlanBuilder {
         let starFloor = lang == nil ? 100 : 20
 
         if channel == .recommended {
-            var pool: [FeedSourceStep] = [
-                .trending(since: .daily, language: lang),
+            let d60 = GBDateQuery.daysAgo(60)
+            // Cleanly partitioned, mutually exclusive star bands + fresh launches + zero-quota trending windows
+            // Eliminate overlapping mega-star repeats (220k -> 191k -> 188k) on pull-to-refresh!
+            var diverseSlots: [FeedSourceStep] = [
                 .trending(since: .weekly, language: lang),
-                .search(query: "created:>\(d30) stars:>\(starFloor)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:600..2000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:2000..7000 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
                 .trending(since: .monthly, language: lang),
-                .search(query: "stars:1000..15000 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
-                .search(query: "stars:>2500 pushed:>\(d14)\(langQ)", sort: "updated", perPage: 50, maxPages: 4),
-                .search(query: "created:>\(d90) stars:>\(lang == nil ? 300 : 50)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
-                .search(query: "stars:300..2500 pushed:>\(d45)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
-                .search(query: "stars:100..900 created:>\(d180)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
-                .search(query: "stars:15000..60000 pushed:>\(d90)\(langQ)", sort: "updated", perPage: 50, maxPages: 3)
+                .search(query: "stars:150..600 pushed:>\(d30)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:7000..22000 pushed:>\(d60)\(langQ)", sort: "updated", perPage: 50, maxPages: 4),
+                .search(query: "created:>\(d14) stars:>\(lang == nil ? 40 : 10)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "stars:22000..75000 pushed:>\(d90)\(langQ)", sort: "updated", perPage: 50, maxPages: 3),
+                .search(query: "created:>\(d45) stars:>\(lang == nil ? 120 : 25)\(langQ)", sort: "stars", perPage: 50, maxPages: 4),
+                .search(query: "created:>\(d90) stars:250..2500\(langQ)", sort: "updated", perPage: 50, maxPages: 4)
             ]
 
-            // Zero-API-quota trending pages across popular languages fuel effortless infinite scrolling
+            // Zero-API-quota trending pages across popular languages keep pull-to-refresh & endless scroll instant even under Search rate limits
             if lang == nil {
-                var hotLangs = ["Swift", "Python", "TypeScript", "Rust", "Go", "JavaScript", "C++"]
+                var hotLangs = ["Swift", "Python", "TypeScript", "Rust", "Go", "JavaScript", "C++", "Java", "Kotlin"]
                 var langRng = GBSeededGenerator(seed: seed &+ 0xA24BAED4963EE407)
                 hotLangs.shuffle(using: &langRng)
-                for l in hotLangs.prefix(4) {
-                    pool.append(.trending(since: seed % 2 == 0 ? .daily : .weekly, language: l))
+                let sincePick: TrendingSince = (seed % 3 == 0) ? .monthly : ((seed % 2 == 0) ? .weekly : .daily)
+                for l in hotLangs.prefix(6) {
+                    diverseSlots.append(.trending(since: sincePick, language: l))
                 }
             }
 
             var topics = DiscoveryChannel.allTopicPool
-            var rng = GBSeededGenerator(seed: seed &+ 0x517CC1B727220A95)
-            topics.shuffle(using: &rng)
-            let sortMode = (seed % 3 == 0) ? "updated" : "stars"
+            var topicRng = GBSeededGenerator(seed: seed &+ 0x517CC1B727220A95)
+            topics.shuffle(using: &topicRng)
+            let sortMode = (seed % 2 == 0) ? "updated" : "stars"
             let pushedWindow = (seed % 2 == 0) ? d180 : d365
-            for topic in topics.prefix(16) {
-                pool.append(
-                    .search(
-                        query: "topic:\(topic) stars:>\(lang == nil ? 150 : 25) pushed:>\(pushedWindow)\(langQ)",
-                        sort: sortMode,
-                        perPage: 40,
-                        maxPages: 3
-                    )
+            let topicSteps: [FeedSourceStep] = topics.prefix(16).map { topic in
+                .search(
+                    query: "topic:\(topic) stars:>\(lang == nil ? 120 : 20) pushed:>\(pushedWindow)\(langQ)",
+                    sort: sortMode,
+                    perPage: 40,
+                    maxPages: 3
                 )
             }
 
             if seed <= 1 {
-                return pool
+                return [.trending(since: .daily, language: lang)] + diverseSlots + topicSteps
             }
 
-            // On pull-to-refresh ("换一批") or endless rollover, deterministically shuffle & rotate away from seed 1
-            var shuffleRng = GBSeededGenerator(seed: seed)
-            var refreshed = pool
-            refreshed.shuffle(using: &shuffleRng)
+            // On every pull-to-refresh ("换一批"), deterministically rotate across mutually exclusive buckets & zero-quota trending
+            var shuffleRng = GBSeededGenerator(seed: seed &+ 0x94D049BB133111EB)
+            var rotatedDiverse = diverseSlots
+            rotatedDiverse.shuffle(using: &shuffleRng)
+            let shift = Int((seed - 1) % UInt64(max(1, rotatedDiverse.count)))
+            rotatedDiverse = Array(rotatedDiverse[shift...]) + Array(rotatedDiverse[..<shift])
+            var refreshed = rotatedDiverse + topicSteps + [.trending(since: .daily, language: lang)]
             if let first = refreshed.first, first == .trending(since: .daily, language: lang), refreshed.count > 1 {
                 refreshed.swapAt(0, 1)
             }
@@ -258,6 +263,8 @@ final class CatalogCoordinator: ObservableObject {
     @Published var selectedLanguageFilter: String?
 
     private var feedEpoch: [String: UInt64] = [:]
+    /// Unstructured per-feed refresh tasks immune to SwiftUI `.refreshable` gesture-release cancellation!
+    private var activeRefreshTasks: [String: Task<Void, Never>] = [:]
     /// Rolling memory of recently surfaced top-of-feed repo IDs so repeated "换一批" pulls stay fresh.
     private var recentShownOrder: [String] = []
     private var recentShownSet: Set<String> = []
@@ -516,8 +523,10 @@ final class CatalogCoordinator: ObservableObject {
         let owners = Array(engagement.followedOwners)
         let extraChannel: DiscoveryChannel? = (topTab == .discover) ? channel : nil
         let rotateSeed = (topTab != .following)
-        await performRefresh(key: key, rotateSeed: rotateSeed, extraChannel: extraChannel, endless: topTab != .following) { seed in
-            self.homePlan(topTab: topTab, channel: channel, followedOwners: owners, seed: seed)
+        await runDetachedRefresh(key: key) {
+            await self.performRefresh(key: key, rotateSeed: rotateSeed, extraChannel: extraChannel, endless: topTab != .following) { seed in
+                self.homePlan(topTab: topTab, channel: channel, followedOwners: owners, seed: seed)
+            }
         }
     }
 
@@ -541,9 +550,24 @@ final class CatalogCoordinator: ObservableObject {
     func refreshTrending(period: TrendingPeriod) async {
         let key = trendingFeedKey(period: period)
         let lang = selectedLanguageFilter
-        await performRefresh(key: key, rotateSeed: period != .allTime, extraChannel: nil, endless: true) { seed in
-            FeedPlanBuilder.trendingPlan(period: period, language: lang, seed: seed)
+        await runDetachedRefresh(key: key) {
+            await self.performRefresh(key: key, rotateSeed: period != .allTime, extraChannel: nil, endless: true) { seed in
+                FeedPlanBuilder.trendingPlan(period: period, language: lang, seed: seed)
+            }
         }
+    }
+
+    private func runDetachedRefresh(key: String, work: @escaping @MainActor () async -> Void) async {
+        if let existing = activeRefreshTasks[key] {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            defer { self?.activeRefreshTasks[key] = nil }
+            await work()
+        }
+        activeRefreshTasks[key] = task
+        await task.value
     }
 
     func loadMoreTrending(period: TrendingPeriod) async {
@@ -573,13 +597,13 @@ final class CatalogCoordinator: ObservableObject {
     // MARK: - Core Endless Paginated Engine
 
     private func recordRecentlyShown(_ ids: [String]) {
-        for id in ids.prefix(24) {
+        for id in ids.prefix(18) {
             if recentShownSet.insert(id).inserted {
                 recentShownOrder.append(id)
             }
         }
-        if recentShownOrder.count > 320 {
-            let overflow = recentShownOrder.count - 320
+        if recentShownOrder.count > 180 {
+            let overflow = recentShownOrder.count - 180
             let evicted = recentShownOrder.prefix(overflow)
             recentShownOrder.removeFirst(overflow)
             for id in evicted {
@@ -860,18 +884,23 @@ final class CatalogCoordinator: ObservableObject {
             if replaceExisting {
                 var ordered: [String] = []
                 var seen = Set<String>()
-                let freshFirst = collected.filter { !avoidLeadingIDs.contains($0.id) }
+                var freshFirst = collected.filter { !avoidLeadingIDs.contains($0.id) }
                 let repeatsLater = collected.filter { avoidLeadingIDs.contains($0.id) }
+                if isRefresh && key.hasPrefix("home:discover:") && freshFirst.count > 2 {
+                    var mixRng = GBSeededGenerator(seed: activeSeed &+ 0xD6E8FEB86659FD93)
+                    freshFirst.shuffle(using: &mixRng)
+                }
                 for item in (freshFirst + repeatsLater) where seen.insert(item.id).inserted {
                     ordered.append(item.id)
                 }
                 state.itemIDs = ordered
                 recordRecentlyShown(ordered)
                 if isRefresh {
-                    let notice = "为你刷新了 \(ordered.count) 个全新开源项目"
+                    let freshCount = freshFirst.isEmpty ? ordered.count : freshFirst.count
+                    let notice = "已为你刷新 \(freshCount) 个新鲜开源项目"
                     state.statusNotice = notice
                     Task { [weak self] in
-                        try? await Task.sleep(nanoseconds: 2_800_000_000)
+                        try? await Task.sleep(nanoseconds: 2_600_000_000)
                         guard let self, self.feeds[key]?.statusNotice == notice else { return }
                         self.feeds[key]?.statusNotice = nil
                     }
@@ -905,7 +934,23 @@ final class CatalogCoordinator: ObservableObject {
             }
         } else {
             state.hasLoadedLive = true
-            if let lastError {
+            if isRefresh, let rotated = rotateCachedFallbackPool(
+                extraChannel: extraChannel,
+                currentIDs: state.itemIDs,
+                avoidIDs: avoidLeadingIDs,
+                seed: activeSeed
+            ) {
+                state.itemIDs = rotated
+                recordRecentlyShown(rotated)
+                state.errorMessage = nil
+                let notice = "GitHub 接口短暂限流，已从本地实时项目池为你换一批"
+                state.statusNotice = notice
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 3_200_000_000)
+                    guard let self, self.feeds[key]?.statusNotice == notice else { return }
+                    self.feeds[key]?.statusNotice = nil
+                }
+            } else if let lastError {
                 state.errorMessage = lastError.localizedDescription
             } else {
                 state.planIndex = planIdx
@@ -914,6 +959,44 @@ final class CatalogCoordinator: ObservableObject {
             }
             feeds[key] = state
         }
+    }
+
+    /// Ensures pull-to-refresh NEVER freezes on the exact same top cards even during brief anonymous API rate limits.
+    private func rotateCachedFallbackPool(
+        extraChannel: DiscoveryChannel?,
+        currentIDs: [String],
+        avoidIDs: Set<String>,
+        seed: UInt64
+    ) -> [String]? {
+        let lang = (selectedLanguageFilter == nil || selectedLanguageFilter == "全部") ? nil : selectedLanguageFilter
+        var candidates = catalogOrder.compactMap { projectsByID[$0] }
+        if let lang {
+            candidates = candidates.filter { $0.language.caseInsensitiveCompare(lang) == .orderedSame }
+        }
+        if let extraChannel, extraChannel != .recommended {
+            let channelMatches = candidates.filter {
+                $0.channels.contains(extraChannel)
+                    || $0.hashtags.contains(where: { $0.caseInsensitiveCompare(extraChannel.rawValue) == .orderedSame })
+            }
+            if channelMatches.count >= 4 {
+                candidates = channelMatches
+            }
+        }
+        guard candidates.count >= 4 else { return nil }
+
+        let currentTop = Set(currentIDs.prefix(10))
+        var fresh = candidates.filter { !currentTop.contains($0.id) && !avoidIDs.contains($0.id) }
+        var secondary = candidates.filter { !currentTop.contains($0.id) && avoidIDs.contains($0.id) }
+        var remainder = candidates.filter { currentTop.contains($0.id) }
+
+        var rng = GBSeededGenerator(seed: seed &+ 0xBF58476D1CE4E5B9)
+        fresh.shuffle(using: &rng)
+        secondary.shuffle(using: &rng)
+        remainder.shuffle(using: &rng)
+
+        let combined = (fresh + secondary + remainder).map(\.id)
+        guard combined.first != currentIDs.first else { return nil }
+        return Array(combined.prefix(40))
     }
 
     // MARK: - Single Repo Hydration, Live Search & Star Sync

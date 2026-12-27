@@ -89,8 +89,8 @@ struct RepoWorkspaceView: View {
     }
 
     private var readmeNeedsTranslation: Bool {
-        let sample = String(GBHTMLText.clean(readmeMarkdown).prefix(600))
-        return !sample.isEmpty && !GBTextHeuristics.containsCJK(sample)
+        let sample = String(GBHTMLText.clean(readmeMarkdown).prefix(1800))
+        return !sample.isEmpty && GBTextHeuristics.isMostlyLatin(sample)
     }
 
     var body: some View {
@@ -401,9 +401,11 @@ struct RepoWorkspaceView: View {
             .padding(16)
         }
         .refreshable {
-            translatedReadmeMarkdown = nil
-            showTranslatedReadme = false
-            await loadLiveReadme()
+            await Task { @MainActor in
+                translatedReadmeMarkdown = nil
+                showTranslatedReadme = false
+                await loadLiveReadme()
+            }.value
         }
     }
 
@@ -571,7 +573,11 @@ struct RepoWorkspaceView: View {
                 }
             }
         }
-        .refreshable { await loadLiveCommits() }
+        .refreshable {
+            await Task { @MainActor in
+                await loadLiveCommits()
+            }.value
+        }
     }
 
     private var releasesListView: some View {
@@ -652,7 +658,11 @@ struct RepoWorkspaceView: View {
                 }
             }
         }
-        .refreshable { await loadLiveReleases(force: true) }
+        .refreshable {
+            await Task { @MainActor in
+                await loadLiveReleases(force: true)
+            }.value
+        }
     }
 
     private var issuesListView: some View {
@@ -723,7 +733,11 @@ struct RepoWorkspaceView: View {
                 }
             }
         }
-        .refreshable { await loadLiveIssues(force: true) }
+        .refreshable {
+            await Task { @MainActor in
+                await loadLiveIssues(force: true)
+            }.value
+        }
     }
 
     private func enqueueActivityTranslations() {

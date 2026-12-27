@@ -280,7 +280,7 @@ struct ProjectDetailView: View {
         }
         .task(id: project.id) {
             async let hydrateTask: Void = catalog.hydrateRepositoryIfNeeded(project)
-            async let mediaTask = ReadmeMediaResolver.shared.media(for: project)
+            async let mediaTask = ReadmeMediaResolver.shared.media(for: project, fullScan: true)
             if translator.isAutoTranslateEnabled && !project.hasChineseEditorial && translator.translatedDescription(for: project) == nil {
                 isTranslatingDetail = true
                 _ = await translator.translateNow(project)

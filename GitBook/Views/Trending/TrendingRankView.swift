@@ -4,7 +4,7 @@ import SwiftUI
 struct TrendingRankView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
-    @ObservedObject var translator: TranslationCenter
+    let translator: TranslationCenter
     @Binding var selectedPeriod: TrendingPeriod
     var reselectTrigger: Int = 0
     let onOpenSideMenu: () -> Void
@@ -43,6 +43,20 @@ struct TrendingRankView: View {
             ScrollViewReader { scrollProxy in
                 ScrollView {
                     Color.clear.frame(height: 0).id("trending_feed_top_anchor")
+
+                    if state.isRefreshing {
+                        HStack(spacing: 7) {
+                            ProgressView().scaleEffect(0.75)
+                            Text("正在刷新 GitHub 实时榜单...")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(GBTheme.secondaryText)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(GBTheme.cardSurface))
+                        .overlay(Capsule().stroke(GBTheme.hairline, lineWidth: 0.7))
+                        .padding(.top, 8)
+                    }
 
                     if let err = state.errorMessage {
                         FeedNoticeBannerView(
@@ -104,7 +118,9 @@ struct TrendingRankView: View {
                 .background(GBTheme.canvasBackground)
                 .refreshable {
                     GBHaptics.impact(.light)
-                    await catalog.refreshTrending(period: selectedPeriod)
+                    await Task { @MainActor in
+                        await catalog.refreshTrending(period: selectedPeriod)
+                    }.value
                 }
                 .onChange(of: reselectTrigger) { _ in
                     withAnimation(.easeOut(duration: 0.25)) {

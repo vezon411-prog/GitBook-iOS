@@ -625,6 +625,30 @@ actor GitHubAPIService {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Fast lightweight README head fetch (max 24 KB, 2 filenames max) for card cover screenshot extraction.
+    func fetchReadmeHeadForMedia(owner: String, repo: String) async -> ReadmeDocument? {
+        guard Self.parseOwnerAndRepo(from: "\(owner)/\(repo)") != nil else { return nil }
+        let key = "\(owner.lowercased())/\(repo.lowercased())"
+        if let hit = readmeCache[key] { return hit }
+
+        let rawBase = "https://raw.githubusercontent.com/\(owner)/\(repo)/HEAD/"
+        for name in ["README.md", "readme.md"] {
+            guard let url = URL(string: rawBase + name), url.scheme == "https" else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 6
+            req.setValue("GitBook-iOS-Discovery/1.3", forHTTPHeaderField: "User-Agent")
+            req.setValue("bytes=0-24575", forHTTPHeaderField: "Range")
+            if let (data, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               !data.isEmpty {
+                let text = String(decoding: data.prefix(24_576), as: UTF8.self)
+                return ReadmeDocument(markdown: text, baseURL: rawBase)
+            }
+        }
+        return nil
+    }
+
     func fetchReadme(owner: String, repo: String, allowAPIFallback: Bool = true) async throws -> ReadmeDocument {
         guard Self.parseOwnerAndRepo(from: "\(owner)/\(repo)") != nil else {
             throw GitHubAPIError.invalidRepositorySlug

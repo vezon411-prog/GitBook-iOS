@@ -5,6 +5,39 @@ import CryptoKit
 import Translation
 #endif
 
+// MARK: - Developer Glossary Polish (Fixes Common Machine-Translation Bloopers on GitHub Repos)
+
+enum GBTranslationPolish {
+    private static let replacements: [(String, String)] = [
+        ("法学硕士", "大语言模型 (LLM)"),
+        ("法学博士", "大模型"),
+        ("大型语言模型", "大语言模型"),
+        ("人工智能代理", "AI 智能体"),
+        ("AI 代理", "AI 智能体"),
+        ("AI代理", "AI 智能体"),
+        ("开源代理", "开源 AI 智能体"),
+        ("代理技能", "AI 智能体技能"),
+        ("代理工程平台", "AI 智能体工程平台"),
+        ("克劳德", "Claude"),
+        ("存储库", "仓库"),
+        ("拉取请求", "PR"),
+        ("星标", "Star"),
+        ("命令行界面", "命令行工具 (CLI)"),
+        ("终端用户界面", "终端界面 (TUI)")
+    ]
+
+    static func polish(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return text }
+        for (wrong, better) in replacements {
+            if text.contains(wrong) {
+                text = text.replacingOccurrences(of: wrong, with: better)
+            }
+        }
+        return text
+    }
+}
+
 // MARK: - Markdown-Preserving Translation Splitter (Keeps Code Blocks, Inline Code & Images 100% Intact)
 
 enum MarkdownSegment: Equatable, Sendable {
@@ -33,7 +66,6 @@ enum MarkdownTranslationSplitter {
                 segments.append(.passthrough(line))
                 continue
             }
-            // Preserve pure HTML tags/comments, horizontal rules, markdown/HTML images, pure URLs, and table separators
             if trimmed == "---" || trimmed == "***" || trimmed == "___"
                 || (trimmed.hasPrefix("<!--") && trimmed.hasSuffix("-->"))
                 || trimmed.hasPrefix("![")
@@ -81,7 +113,7 @@ enum MarkdownTranslationSplitter {
             }
 
             let cleanCheck = body.trimmingCharacters(in: .whitespacesAndNewlines)
-            if cleanCheck.count < 3 || GBTextHeuristics.containsCJK(cleanCheck) || !GBTextHeuristics.isMostlyLatin(cleanCheck) {
+            if cleanCheck.count < 3 || !GBTextHeuristics.isMostlyLatin(cleanCheck) {
                 segments.append(.passthrough(line))
             } else {
                 segments.append(.translatable(prefix: prefix, body: body))
@@ -98,7 +130,6 @@ enum MarkdownTranslationSplitter {
         return (ns.substring(with: match.range(at: 1)), ns.substring(with: match.range(at: 2)))
     }
 
-    /// Protects inline code spans `` `code` `` with placeholders so translators never corrupt identifiers or CLI flags.
     static func maskInlineCode(_ text: String) -> (masked: String, spans: [String]) {
         guard let regex = inlineCodeRegex else { return (text, []) }
         let ns = text as NSString
@@ -135,7 +166,7 @@ enum MarkdownTranslationSplitter {
     }
 }
 
-// MARK: - Built-In Multi-Engine Cloud Translator (Works Out-of-the-Box on iOS 16/17/18/26+ & Simulator, Zero API Key)
+// MARK: - 4-Provider Circuit-Breaker Cloud Translator (Immune to 429 & Single-Domain Blocking!)
 
 enum TranslationServiceError: LocalizedError {
     case unavailable
@@ -152,68 +183,120 @@ enum TranslationServiceError: LocalizedError {
 actor BuiltInTranslatorService {
     static let shared = BuiltInTranslatorService()
 
+    private enum Provider: String, CaseIterable {
+        case clients5   // clients5.google.com native multi-q batching (no delimiter!)
+        case twOb       // translate.google.com client=tw-ob
+        case gtx        // translate.googleapis.com client=gtx
+        case myMemory   // api.mymemory.translated.net (non-Google independent domain, parallelized!)
+    }
+
     private let session: URLSession
     private let readmeCacheDir: URL
     private var readmeMemoryCache: [String: String] = [:]
+    private var cooldownUntil: [Provider: Date] = [:]
     private static let batchDelimiter = "§0§"
 
     init() {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 10
-        cfg.timeoutIntervalForResource = 20
-        cfg.httpMaximumConnectionsPerHost = 4
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 12
+        cfg.httpMaximumConnectionsPerHost = 6
         self.session = URLSession(configuration: cfg)
 
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let dir = base.appendingPathComponent("GitBookReadmeTrans_v1", isDirectory: true)
+        let dir = base.appendingPathComponent("GitBookReadmeTrans_v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.readmeCacheDir = dir
     }
 
-    /// Translates up to 10 texts in a single HTTP request (GTX primary -> per-item GTX/MyMemory automatic fallback).
+    private func isAvailable(_ provider: Provider) -> Bool {
+        guard let until = cooldownUntil[provider] else { return true }
+        return Date() >= until
+    }
+
+    private func tripCircuit(_ provider: Provider, seconds: TimeInterval = 180) {
+        cooldownUntil[provider] = Date().addingTimeInterval(seconds)
+    }
+
+    func resetCircuitBreakers() {
+        cooldownUntil.removeAll()
+    }
+
+    /// Translates up to 12 texts cleanly with automatic circuit-breaking across 4 independent endpoints.
     func translateBatchToChinese(_ texts: [String]) async -> [String?] {
         guard !texts.isEmpty else { return [] }
-        if texts.count == 1 {
-            let single = await translateSingle(texts[0], sourceLang: "auto", targetLang: "zh-CN")
-            return [single]
-        }
 
-        let sanitized = texts.map { $0.replacingOccurrences(of: Self.batchDelimiter, with: " ") }
-        let joined = sanitized.joined(separator: "\n\(Self.batchDelimiter)\n")
-        if let batchRaw = await translateViaGTX(joined, sourceLang: "auto", targetLang: "zh-CN") {
-            let parts = batchRaw.components(separatedBy: Self.batchDelimiter)
-            if parts.count == texts.count {
-                return parts.map {
-                    let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return trimmed.isEmpty ? nil : trimmed
-                }
+        // 1. Primary: Google clients5 native multi-q POST (fast, zero delimiter fragility, resistant to gtx 429)
+        if isAvailable(.clients5) {
+            if let batch = await translateViaClients5Batch(texts, sourceLang: "auto", targetLang: "zh-CN") {
+                return batch.map { $0.map(GBTranslationPolish.polish) }
             }
         }
 
-        // Resilient per-item fallback (automatically switches to MyMemory if GTX is unreachable)
-        var results = Array<String?>(repeating: nil, count: texts.count)
-        for (idx, item) in texts.enumerated() {
-            if Task.isCancelled { break }
-            results[idx] = await translateSingle(item, sourceLang: "auto", targetLang: "zh-CN")
+        // 2. Secondary: translate.google.com client=tw-ob batch POST
+        if isAvailable(.twOb) {
+            if let batch = await translateViaSingleEndpointBatch(
+                host: "translate.google.com",
+                client: "tw-ob",
+                provider: .twOb,
+                texts: texts,
+                sourceLang: "auto",
+                targetLang: "zh-CN"
+            ) {
+                return batch.map { $0.map(GBTranslationPolish.polish) }
+            }
         }
-        return results
+
+        // 3. Tertiary: translate.googleapis.com client=gtx batch POST
+        if isAvailable(.gtx) {
+            if let batch = await translateViaSingleEndpointBatch(
+                host: "translate.googleapis.com",
+                client: "gtx",
+                provider: .gtx,
+                texts: texts,
+                sourceLang: "auto",
+                targetLang: "zh-CN"
+            ) {
+                return batch.map { $0.map(GBTranslationPolish.polish) }
+            }
+        }
+
+        // 4. Independent non-Google fallback: MyMemory CONCURRENT TaskGroup (never sequential 90s stall!)
+        if isAvailable(.myMemory) {
+            let results = await translateViaMyMemoryConcurrent(texts, sourceLang: "en", targetLang: "zh-CN")
+            if results.contains(where: { $0 != nil }) {
+                return results.map { $0.map(GBTranslationPolish.polish) }
+            }
+        }
+
+        return Array(repeating: nil, count: texts.count)
     }
 
     func translateSingle(_ text: String, sourceLang: String = "auto", targetLang: String = "zh-CN") async -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        if let gtx = await translateViaGTX(trimmed, sourceLang: sourceLang, targetLang: targetLang), !gtx.isEmpty {
-            return gtx
+        if isAvailable(.clients5),
+           let batch = await translateViaClients5Batch([trimmed], sourceLang: sourceLang, targetLang: targetLang),
+           let first = batch.first ?? nil, !first.isEmpty {
+            return targetLang.hasPrefix("zh") ? GBTranslationPolish.polish(first) : first
         }
-        if let mm = await translateViaMyMemory(trimmed, sourceLang: sourceLang == "auto" ? "en" : sourceLang, targetLang: targetLang), !mm.isEmpty {
-            return mm
+        if isAvailable(.twOb),
+           let out = await translateViaSingleEndpoint(host: "translate.google.com", client: "tw-ob", provider: .twOb, text: trimmed, sourceLang: sourceLang, targetLang: targetLang) {
+            return targetLang.hasPrefix("zh") ? GBTranslationPolish.polish(out) : out
+        }
+        if isAvailable(.gtx),
+           let out = await translateViaSingleEndpoint(host: "translate.googleapis.com", client: "gtx", provider: .gtx, text: trimmed, sourceLang: sourceLang, targetLang: targetLang) {
+            return targetLang.hasPrefix("zh") ? GBTranslationPolish.polish(out) : out
+        }
+        if isAvailable(.myMemory),
+           let mm = await translateViaMyMemory(trimmed, sourceLang: sourceLang == "auto" ? "en" : sourceLang, targetLang: targetLang) {
+            return targetLang.hasPrefix("zh") ? GBTranslationPolish.polish(mm) : mm
         }
         return nil
     }
 
-    /// Translates a Chinese search query into concise English keywords for higher GitHub Search recall.
     func translateChineseQueryToEnglish(_ chineseQuery: String) async -> String? {
         let trimmed = chineseQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, GBTextHeuristics.containsCJK(trimmed) else { return nil }
@@ -253,12 +336,11 @@ actor BuiltInTranslatorService {
             return markdown
         }
 
-        // Chunk translatable lines (~1,400 chars or 10 segments per batch)
         var chunks: [[(segIndex: Int, prefix: String, masked: String, spans: [String])]] = []
         var current: [(segIndex: Int, prefix: String, masked: String, spans: [String])] = []
         var currentLen = 0
         for entry in translatableEntries {
-            if !current.isEmpty && (current.count >= 10 || currentLen + entry.masked.count > 1_400) {
+            if !current.isEmpty && (current.count >= 12 || currentLen + entry.masked.count > 1_500) {
                 chunks.append(current)
                 current = []
                 currentLen = 0
@@ -320,56 +402,192 @@ actor BuiltInTranslatorService {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    // MARK: - Provider 1: Google GTX Free HTTPS Endpoint (POST)
+    // MARK: - Provider 1: Google clients5 Native Multi-q POST
 
-    private func translateViaGTX(_ text: String, sourceLang: String, targetLang: String) async -> String? {
-        guard var comps = URLComponents(string: "https://translate.googleapis.com/translate_a/single") else { return nil }
+    private func formEncode(_ text: String) -> String? {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed)
+    }
+
+    private func translateViaClients5Batch(_ texts: [String], sourceLang: String, targetLang: String) async -> [String?]? {
+        guard var comps = URLComponents(string: "https://clients5.google.com/translate_a/t") else { return nil }
         comps.queryItems = [
-            URLQueryItem(name: "client", value: "gtx"),
+            URLQueryItem(name: "client", value: "dict-chrome-ex"),
+            URLQueryItem(name: "sl", value: sourceLang),
+            URLQueryItem(name: "tl", value: targetLang)
+        ]
+        guard let url = comps.url else { return nil }
+
+        let pairs = texts.compactMap { t -> String? in
+            guard let enc = formEncode(t) else { return nil }
+            return "q=" + enc
+        }
+        guard pairs.count == texts.count,
+              let bodyData = pairs.joined(separator: "&").data(using: .utf8) else { return nil }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 5
+        req.httpBody = bodyData
+        req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                tripCircuit(.clients5, seconds: 60)
+                return nil
+            }
+            if http.statusCode == 429 || http.statusCode == 403 {
+                tripCircuit(.clients5, seconds: 240)
+                return nil
+            }
+            guard (200...299).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
+                tripCircuit(.clients5, seconds: 60)
+                return nil
+            }
+            if texts.count == 1 {
+                if let str = json.first as? String, !str.isEmpty {
+                    return [str.trimmingCharacters(in: .whitespacesAndNewlines)]
+                }
+                if let inner = json.first as? [Any], let str = inner.first as? String, !str.isEmpty {
+                    return [str.trimmingCharacters(in: .whitespacesAndNewlines)]
+                }
+                return nil
+            }
+            guard json.count == texts.count else { return nil }
+            var out: [String?] = []
+            for item in json {
+                if let arr = item as? [Any], let str = arr.first as? String {
+                    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                    out.append(trimmed.isEmpty ? nil : trimmed)
+                } else if let str = item as? String {
+                    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                    out.append(trimmed.isEmpty ? nil : trimmed)
+                } else {
+                    out.append(nil)
+                }
+            }
+            return out.contains(where: { $0 != nil }) ? out : nil
+        } catch {
+            tripCircuit(.clients5, seconds: 90)
+            return nil
+        }
+    }
+
+    // MARK: - Provider 2 & 3: Google tw-ob / gtx Batch POST
+
+    private func translateViaSingleEndpointBatch(
+        host: String,
+        client: String,
+        provider: Provider,
+        texts: [String],
+        sourceLang: String,
+        targetLang: String
+    ) async -> [String?]? {
+        if texts.count == 1 {
+            guard let single = await translateViaSingleEndpoint(host: host, client: client, provider: provider, text: texts[0], sourceLang: sourceLang, targetLang: targetLang) else {
+                return nil
+            }
+            return [single]
+        }
+        let sanitized = texts.map { $0.replacingOccurrences(of: Self.batchDelimiter, with: " ") }
+        let joined = sanitized.joined(separator: "\n\(Self.batchDelimiter)\n")
+        guard let raw = await translateViaSingleEndpoint(host: host, client: client, provider: provider, text: joined, sourceLang: sourceLang, targetLang: targetLang) else {
+            return nil
+        }
+        let parts = raw.components(separatedBy: Self.batchDelimiter)
+        guard parts.count == texts.count else { return nil }
+        return parts.map {
+            let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+    }
+
+    private func translateViaSingleEndpoint(
+        host: String,
+        client: String,
+        provider: Provider,
+        text: String,
+        sourceLang: String,
+        targetLang: String
+    ) async -> String? {
+        guard var comps = URLComponents(string: "https://\(host)/translate_a/single") else { return nil }
+        comps.queryItems = [
+            URLQueryItem(name: "client", value: client),
             URLQueryItem(name: "sl", value: sourceLang),
             URLQueryItem(name: "tl", value: targetLang),
             URLQueryItem(name: "dt", value: "t")
         ]
-        guard let url = comps.url else { return nil }
-
-        var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "+&=")
-        guard let encoded = text.addingPercentEncoding(withAllowedCharacters: allowed),
+        guard let url = comps.url,
+              let encoded = formEncode(text),
               let bodyData = ("q=" + encoded).data(using: .utf8) else { return nil }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 9
+        req.timeoutInterval = 5
         req.httpBody = bodyData
         req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
 
-        guard let (data, resp) = try? await session.data(for: req),
-              let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
-              let sentences = json.first as? [Any] else {
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                tripCircuit(provider, seconds: 60)
+                return nil
+            }
+            if http.statusCode == 429 || http.statusCode == 403 {
+                tripCircuit(provider, seconds: 240)
+                return nil
+            }
+            guard (200...299).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [Any],
+                  let sentences = json.first as? [Any] else {
+                tripCircuit(provider, seconds: 60)
+                return nil
+            }
+            var combined = ""
+            for entry in sentences {
+                if let pair = entry as? [Any], let chunk = pair.first as? String {
+                    combined.append(chunk)
+                }
+            }
+            let cleaned = combined.trimmingCharacters(in: .whitespacesAndNewlines)
+            return cleaned.isEmpty ? nil : cleaned
+        } catch {
+            tripCircuit(provider, seconds: 90)
             return nil
         }
-
-        var combined = ""
-        for entry in sentences {
-            if let pair = entry as? [Any], let chunk = pair.first as? String {
-                combined.append(chunk)
-            }
-        }
-        let cleaned = combined.trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? nil : cleaned
     }
 
-    // MARK: - Provider 2: MyMemory Free HTTPS Fallback (Globally Reachable Without Google Dependency)
+    // MARK: - Provider 4: MyMemory Parallel Free HTTPS Fallback
 
     private struct MyMemoryResponse: Decodable {
         struct ResponseData: Decodable {
             let translatedText: String?
         }
         let responseData: ResponseData?
-        let responseStatus: Int?
+    }
+
+    private func translateViaMyMemoryConcurrent(_ texts: [String], sourceLang: String, targetLang: String) async -> [String?] {
+        var results = Array<String?>(repeating: nil, count: texts.count)
+        await withTaskGroup(of: (Int, String?).self) { group in
+            for (idx, text) in texts.enumerated() {
+                group.addTask {
+                    let translated = await self.translateViaMyMemory(text, sourceLang: sourceLang, targetLang: targetLang)
+                    return (idx, translated)
+                }
+            }
+            for await (idx, translated) in group {
+                results[idx] = translated
+            }
+        }
+        if !results.contains(where: { $0 != nil }) {
+            tripCircuit(.myMemory, seconds: 120)
+        }
+        return results
     }
 
     private func translateViaMyMemory(_ text: String, sourceLang: String, targetLang: String) async -> String? {
@@ -382,8 +600,8 @@ actor BuiltInTranslatorService {
         guard let url = comps.url else { return nil }
 
         var req = URLRequest(url: url)
-        req.timeoutInterval = 9
-        req.setValue("GitBook-iOS-Discovery/1.2", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 5
+        req.setValue("GitBook-iOS-Discovery/1.3", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await session.data(for: req),
               let http = resp as? HTTPURLResponse,
@@ -406,8 +624,8 @@ struct TranslationJob: Sendable, Hashable {
 }
 
 /// App-wide built-in Chinese translation engine:
-/// Works immediately on all iOS 16–26+ devices & Simulator via BuiltInTranslatorService (GTX + MyMemory fallback),
-/// with optional Apple iOS 18+ on-device TranslationSession offline backup and persistent disk cache.
+/// 4-provider circuit-breaker cloud pipeline (clients5 multi-q -> tw-ob -> gtx -> parallel MyMemory)
+/// + iOS 18+ Apple on-device offline backup + developer glossary polish + persistent disk cache.
 @MainActor
 final class TranslationCenter: ObservableObject {
     @Published private(set) var translations: [String: String] = [:]
@@ -416,21 +634,21 @@ final class TranslationCenter: ObservableObject {
             UserDefaults.standard.set(isAutoTranslateEnabled, forKey: Self.enabledDefaultsKey)
             if isAutoTranslateEnabled {
                 statusMessage = nil
+                retryCooldownUntil.removeAll()
+                Task { await BuiltInTranslatorService.shared.resetCircuitBreakers() }
                 scheduleBatchDrain()
             }
         }
     }
-    @Published private(set) var isTranslating: Bool = false
     @Published private(set) var runTicket: Int = 0
     @Published private(set) var statusMessage: String?
 
-    /// Built-in cloud translator is supported on ALL iOS 16+ devices & Simulator out of the box.
     let isSupported: Bool = true
     let isOnDeviceFallbackSupported: Bool
 
     private var pending: [TranslationJob] = []
     private var queuedIDs: Set<String> = []
-    private var attemptedIDs: Set<String> = []
+    private var retryCooldownUntil: [String: Date] = [:]
     private var onDevicePending: [TranslationJob] = []
     private var isDrainingCloud = false
     private var isRunningOnDevice = false
@@ -458,7 +676,7 @@ final class TranslationCenter: ObservableObject {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        self.storageURL = base.appendingPathComponent("gitbook_translations_v2.json")
+        self.storageURL = base.appendingPathComponent("gitbook_translations_v3.json")
 
         if args.contains("--uitesting-reset") {
             try? FileManager.default.removeItem(at: storageURL)
@@ -506,7 +724,6 @@ final class TranslationCenter: ObservableObject {
         enqueue(key: key, text: text)
     }
 
-    /// Priority one-shot translation (used on ProjectDetailView or manual "翻译" taps).
     @discardableResult
     func translateNow(_ project: RepoProject) async -> String? {
         guard !project.hasChineseEditorial else { return project.chineseHeadline }
@@ -526,7 +743,7 @@ final class TranslationCenter: ObservableObject {
         var merged = translations
         merged[key] = zh
         translations = merged
-        attemptedIDs.insert(key)
+        retryCooldownUntil.removeValue(forKey: key)
         queuedIDs.remove(key)
         scheduleSave()
         return zh
@@ -538,7 +755,8 @@ final class TranslationCenter: ObservableObject {
 
     private func enqueue(key: String, text rawText: String) {
         guard isAutoTranslateEnabled else { return }
-        guard translations[key] == nil, !queuedIDs.contains(key), !attemptedIDs.contains(key) else { return }
+        guard translations[key] == nil, !queuedIDs.contains(key) else { return }
+        if let until = retryCooldownUntil[key], Date() < until { return }
         let text = String(rawText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(550))
         guard text.count >= 4, GBTextHeuristics.isMostlyLatin(text) else { return }
         queuedIDs.insert(key)
@@ -551,7 +769,7 @@ final class TranslationCenter: ObservableObject {
         if isDrainingCloud { return }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled else { return }
             await self.drainCloudQueue()
         }
@@ -560,11 +778,7 @@ final class TranslationCenter: ObservableObject {
     private func drainCloudQueue() async {
         guard !isDrainingCloud else { return }
         isDrainingCloud = true
-        isTranslating = true
-        defer {
-            isDrainingCloud = false
-            isTranslating = !pending.isEmpty
-        }
+        defer { isDrainingCloud = false }
 
         while isAutoTranslateEnabled && !pending.isEmpty {
             let batchCount = min(10, pending.count)
@@ -582,7 +796,7 @@ final class TranslationCenter: ObservableObject {
                 queuedIDs.remove(job.id)
                 if idx < results.count, let zh = results[idx], !zh.isEmpty {
                     merged[job.id] = zh
-                    attemptedIDs.insert(job.id)
+                    retryCooldownUntil.removeValue(forKey: job.id)
                     didUpdate = true
                 } else {
                     failedJobs.append(job)
@@ -600,8 +814,9 @@ final class TranslationCenter: ObservableObject {
                     onDevicePending.append(contentsOf: failedJobs)
                     kickOnDevice()
                 } else {
+                    let retryAt = Date().addingTimeInterval(15)
                     for job in failedJobs {
-                        attemptedIDs.insert(job.id)
+                        retryCooldownUntil[job.id] = retryAt
                     }
                 }
             }
@@ -624,20 +839,27 @@ final class TranslationCenter: ObservableObject {
     }
 
     func complete(_ results: [String: String], attempted: [TranslationJob]) {
-        for job in attempted {
-            attemptedIDs.insert(job.id)
-        }
-        guard !results.isEmpty else { return }
+        let retryAt = Date().addingTimeInterval(20)
         var merged = translations
-        for (key, value) in results {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { merged[key] = trimmed }
+        var didUpdate = false
+        for job in attempted {
+            if let value = results[job.id]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                merged[job.id] = GBTranslationPolish.polish(value)
+                retryCooldownUntil.removeValue(forKey: job.id)
+                didUpdate = true
+            } else {
+                retryCooldownUntil[job.id] = retryAt
+            }
         }
-        translations = merged
-        scheduleSave()
+        if didUpdate {
+            translations = merged
+            scheduleSave()
+        }
     }
 
     func fail(_ error: Error, attempted: [TranslationJob]) {
+        let retryAt = Date().addingTimeInterval(20)
+        for job in attempted { retryCooldownUntil[job.id] = retryAt }
         onDevicePending.removeAll()
         isRunningOnDevice = false
         onDeviceDisabled = true
@@ -653,12 +875,15 @@ final class TranslationCenter: ObservableObject {
 
     func clearAll() {
         translations.removeAll()
-        attemptedIDs.removeAll()
+        retryCooldownUntil.removeAll()
         queuedIDs.removeAll()
         pending.removeAll()
         onDevicePending.removeAll()
         try? FileManager.default.removeItem(at: storageURL)
-        Task { await BuiltInTranslatorService.shared.clearReadmeCache() }
+        Task {
+            await BuiltInTranslatorService.shared.clearReadmeCache()
+            await BuiltInTranslatorService.shared.resetCircuitBreakers()
+        }
     }
 
     // MARK: - Persistence
@@ -765,7 +990,6 @@ enum GBSystemTranslation {
     }
 }
 
-/// Optional system translation overlay (iOS 17.4+).
 struct GBTranslatePresentationModifier: ViewModifier {
     @Binding var isPresented: Bool
     let text: String

@@ -4,7 +4,7 @@ import SwiftUI
 struct SearchDiscoveryView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
-    @ObservedObject var translator: TranslationCenter
+    let translator: TranslationCenter
     let initialQuery: String?
 
     @Environment(\.dismiss) private var dismiss

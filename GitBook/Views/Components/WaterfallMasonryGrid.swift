@@ -3,7 +3,7 @@ import SwiftUI
 /// True 2-Column Height-Balanced Xiaohongshu Waterfall Masonry Grid with Proactive Endless Auto-Scroll & Live Translation.
 struct WaterfallMasonryGrid: View {
     let projects: [RepoProject]
-    @ObservedObject var translator: TranslationCenter
+    let translator: TranslationCenter
     let isLikedProvider: (String) -> Bool
     let onToggleLike: (RepoProject) -> Void
     let onSelectProject: (RepoProject) -> Void
@@ -36,7 +36,7 @@ struct WaterfallMasonryGrid: View {
     }
 
     private var prefetchThresholdIndex: Int {
-        max(0, projects.count - 6)
+        max(0, projects.count - 8)
     }
 
     private var sentinelTriggerKey: String {
@@ -99,7 +99,7 @@ struct WaterfallMasonryGrid: View {
     private func cardRow(project: RepoProject, index: Int, prefetchThreshold: Int) -> some View {
         ProjectWaterfallCardView(
             project: project,
-            headline: translator.displayHeadline(for: project),
+            translator: translator,
             isLiked: isLikedProvider(project.id),
             onToggleLike: { onToggleLike(project) },
             onTapCard: { onSelectProject(project) }
@@ -111,7 +111,7 @@ struct WaterfallMasonryGrid: View {
             if index + 1 < lookaheadEnd {
                 translator.requestBatch(Array(projects[(index + 1)..<lookaheadEnd]))
             }
-            // Proactive Xiaohongshu infinite prefetch: start fetching next 40 repos ~10 cards before the bottom
+            // Proactive Xiaohongshu infinite prefetch: start fetching next 40 repos ~8 cards before the bottom
             if index >= prefetchThreshold && hasMore && !isLoadingMore && loadMoreError == nil {
                 onLoadMore?()
             }
@@ -247,10 +247,31 @@ struct WaterfallSkeletonGrid: View {
     }
 }
 
+/// Narrowly scoped leaf text view so live translation arrivals redraw ONLY this 2-line headline, never the whole masonry grid!
+private struct TranslatedCardHeadlineView: View {
+    let project: RepoProject
+    @ObservedObject var translator: TranslationCenter
+
+    var body: some View {
+        Text(translator.displayHeadline(for: project))
+            .font(.system(size: 13.8, weight: .semibold))
+            .foregroundStyle(GBTheme.primaryText)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .lineSpacing(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: translator.isAutoTranslateEnabled) { enabled in
+                if enabled {
+                    translator.request(project)
+                }
+            }
+    }
+}
+
 /// Individual Xiaohongshu Project Waterfall Card with live stars-gained badge, language tag & accessible 44pt like target.
 struct ProjectWaterfallCardView: View {
     let project: RepoProject
-    let headline: String
+    let translator: TranslationCenter
     let isLiked: Bool
     let onToggleLike: () -> Void
     let onTapCard: () -> Void
@@ -307,13 +328,7 @@ struct ProjectWaterfallCardView: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 Button(action: onTapCard) {
-                    Text(headline)
-                        .font(.system(size: 13.8, weight: .semibold))
-                        .foregroundStyle(GBTheme.primaryText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .lineSpacing(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TranslatedCardHeadlineView(project: project, translator: translator)
                 }
                 .buttonStyle(.plain)
 
@@ -364,9 +379,8 @@ struct ProjectWaterfallCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(GBTheme.hairline, lineWidth: 0.7)
+                .stroke(GBTheme.hairline, lineWidth: 0.75)
         )
-        .shadow(color: .black.opacity(0.03), radius: 4, x: 0, y: 2)
     }
 }
 

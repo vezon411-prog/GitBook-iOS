@@ -6,87 +6,95 @@ struct ProjectPosterArtworkView: View {
     let project: RepoProject
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            ZStack {
-                switch project.posterPreset {
-                case .mochiAnimeSunset:
-                    mochiSunsetPoster(width: w, height: h)
-                case .localSendMintRadar:
-                    localSendPoster(width: w, height: h)
-                case .codeEditPurpleIDE:
-                    codeEditPoster(width: w, height: h)
-                case .excalidrawSketchFlow:
-                    excalidrawPoster(width: w, height: h)
-                case .buildYourOwnXPeach:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.98, green: 0.90, blue: 0.85),
-                        bottomRight: Color(red: 0.97, green: 0.82, blue: 0.88),
-                        badgeBg: Color(red: 0.08, green: 0.13, blue: 0.17),
-                        badgeFg: .white,
-                        symbol: "chevron.down.square",
-                        customMonogram: nil,
-                        title: "build-your-own-x"
-                    )
-                case .awesomeDogLavender:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.88, green: 0.96, blue: 0.96),
-                        bottomRight: Color(red: 0.93, green: 0.84, blue: 0.96),
-                        badgeBg: Color.white,
-                        badgeFg: Color(red: 0.22, green: 0.22, blue: 0.26),
-                        symbol: "sparkles",
-                        customMonogram: nil,
-                        title: "awesome",
-                        useAvatarCircle: true
-                    )
-                case .reaMintLilac:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.88, green: 0.95, blue: 0.96),
-                        bottomRight: Color(red: 0.92, green: 0.85, blue: 0.96),
-                        badgeBg: Color.white,
-                        badgeFg: Color(red: 0.10, green: 0.11, blue: 0.14),
-                        symbol: nil,
-                        customMonogram: "M",
-                        title: "rea"
-                    )
-                case .publicApisSkyLavender:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.85, green: 0.95, blue: 0.95),
-                        bottomRight: Color(red: 0.91, green: 0.82, blue: 0.96),
-                        badgeBg: Color.white,
-                        badgeFg: Color(red: 0.44, green: 0.74, blue: 0.84),
-                        symbol: "cube.fill",
-                        customMonogram: nil,
-                        title: "public-apis"
-                    )
-                case .freeBooksPeach:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.99, green: 0.91, blue: 0.85),
-                        bottomRight: Color(red: 0.96, green: 0.83, blue: 0.88),
-                        badgeBg: Color.white,
-                        badgeFg: Color(red: 0.25, green: 0.46, blue: 0.65),
-                        symbol: "books.vertical.fill",
-                        customMonogram: nil,
-                        title: "free-programming-books",
-                        compactTitle: true
-                    )
-                case .freeCodeCampRose:
-                    pastelRankingPoster(
-                        topLeft: Color(red: 0.99, green: 0.91, blue: 0.86),
-                        bottomRight: Color(red: 0.97, green: 0.81, blue: 0.87),
-                        badgeBg: Color(red: 0.05, green: 0.06, blue: 0.14),
-                        badgeFg: .white,
-                        symbol: "flame.fill",
-                        customMonogram: nil,
-                        title: "freeCodeCamp"
-                    )
-                case .dynamicPastel:
-                    LiveRepoCoverArtworkView(project: project, width: w, height: h)
-                }
+        switch project.posterPreset {
+        case .mochiAnimeSunset:
+            GeometryReader { geo in
+                mochiSunsetPoster(width: geo.size.width, height: geo.size.height)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
             }
-            .frame(width: w, height: h)
-            .clipped()
+        case .localSendMintRadar:
+            GeometryReader { geo in
+                localSendPoster(width: geo.size.width, height: geo.size.height)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+            }
+        case .codeEditPurpleIDE:
+            GeometryReader { geo in
+                codeEditPoster(width: geo.size.width, height: geo.size.height)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+            }
+        case .excalidrawSketchFlow:
+            GeometryReader { geo in
+                excalidrawPoster(width: geo.size.width, height: geo.size.height)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+            }
+        case .buildYourOwnXPeach:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.98, green: 0.90, blue: 0.85),
+                bottomRight: Color(red: 0.97, green: 0.82, blue: 0.88),
+                badgeBg: Color(red: 0.08, green: 0.13, blue: 0.17),
+                badgeFg: .white,
+                symbol: "chevron.down.square",
+                customMonogram: nil,
+                title: "build-your-own-x"
+            )
+        case .awesomeDogLavender:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.88, green: 0.96, blue: 0.96),
+                bottomRight: Color(red: 0.93, green: 0.84, blue: 0.96),
+                badgeBg: Color.white,
+                badgeFg: Color(red: 0.22, green: 0.22, blue: 0.26),
+                symbol: "sparkles",
+                customMonogram: nil,
+                title: "awesome",
+                useAvatarCircle: true
+            )
+        case .reaMintLilac:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.88, green: 0.95, blue: 0.96),
+                bottomRight: Color(red: 0.92, green: 0.85, blue: 0.96),
+                badgeBg: Color.white,
+                badgeFg: Color(red: 0.10, green: 0.11, blue: 0.14),
+                symbol: nil,
+                customMonogram: "M",
+                title: "rea"
+            )
+        case .publicApisSkyLavender:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.85, green: 0.95, blue: 0.95),
+                bottomRight: Color(red: 0.91, green: 0.82, blue: 0.96),
+                badgeBg: Color.white,
+                badgeFg: Color(red: 0.44, green: 0.74, blue: 0.84),
+                symbol: "cube.fill",
+                customMonogram: nil,
+                title: "public-apis"
+            )
+        case .freeBooksPeach:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.99, green: 0.91, blue: 0.85),
+                bottomRight: Color(red: 0.96, green: 0.83, blue: 0.88),
+                badgeBg: Color.white,
+                badgeFg: Color(red: 0.25, green: 0.46, blue: 0.65),
+                symbol: "books.vertical.fill",
+                customMonogram: nil,
+                title: "free-programming-books",
+                compactTitle: true
+            )
+        case .freeCodeCampRose:
+            pastelRankingPoster(
+                topLeft: Color(red: 0.99, green: 0.91, blue: 0.86),
+                bottomRight: Color(red: 0.97, green: 0.81, blue: 0.87),
+                badgeBg: Color(red: 0.05, green: 0.06, blue: 0.14),
+                badgeFg: .white,
+                symbol: "flame.fill",
+                customMonogram: nil,
+                title: "freeCodeCamp"
+            )
+        case .dynamicPastel:
+            LiveRepoCoverArtworkView(project: project)
         }
     }
 
@@ -423,12 +431,12 @@ struct ProjectPosterArtworkView: View {
                     }
                     .frame(width: 56, height: 56)
                     .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+                    .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1.5))
                 } else {
                     Circle()
                         .fill(badgeBg)
                         .frame(width: 54, height: 54)
-                        .shadow(color: .black.opacity(0.07), radius: 4, x: 0, y: 2)
+                        .overlay(Circle().stroke(Color.black.opacity(0.05), lineWidth: 0.8))
                         .overlay {
                             if let mono = customMonogram {
                                 Text(mono)
@@ -454,14 +462,23 @@ struct ProjectPosterArtworkView: View {
     }
 }
 
-// MARK: - Live Repo Cover (Aspect-Aware README Screenshot -> Crisp Deterministic Pastel Poster, Zero Cropped Text!)
+// MARK: - Live Repo Cover (120Hz Zero-GeometryReader, Frame-0 Sync Memory Hit, Zero Offscreen Shadow)
 
 private struct LiveRepoCoverArtworkView: View {
     let project: RepoProject
-    let width: CGFloat
-    let height: CGFloat
 
     @State private var readmeImage: UIImage?
+
+    init(project: RepoProject) {
+        self.project = project
+        if let cachedMedia = ReadmeMediaResolver.cachedSync(project.id),
+           let coverURL = cachedMedia.cover,
+           let memImg = RemoteImageLoader.cachedMemoryImageSync(for: coverURL, maxPixelDimension: 520) {
+            _readmeImage = State(initialValue: memImg)
+        } else {
+            _readmeImage = State(initialValue: nil)
+        }
+    }
 
     private var palette: (Color, Color, Color) {
         let palettes: [(Color, Color, Color)] = [
@@ -482,26 +499,27 @@ private struct LiveRepoCoverArtworkView: View {
                     // Wide banner or wordmark (e.g. HERMES-AGENT): fit cleanly inside pastel poster without clipping letters
                     wideBannerPoster(image: img)
                 } else {
-                    // Real UI screenshot / artwork: full-bleed Xiaohongshu cover with subtle bottom title readability strip
+                    // Real UI screenshot / artwork: full-bleed Xiaohongshu cover with zero GeometryReader & zero shadow pass
                     ZStack(alignment: .bottomLeading) {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: width, height: height)
+                        Color.clear
+                            .overlay {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            }
                             .clipped()
 
                         LinearGradient(
-                            colors: [.clear, .black.opacity(0.64)],
-                            startPoint: .center,
+                            colors: [.clear, .black.opacity(0.66)],
+                            startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: min(64, height * 0.42))
+                        .frame(height: 56)
 
                         Text(project.name)
                             .font(.system(size: 13.5, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
                             .lineLimit(1)
-                            .shadow(color: .black.opacity(0.42), radius: 2, x: 0, y: 1)
                             .padding(.horizontal, 9)
                             .padding(.bottom, 8)
                     }
@@ -511,13 +529,20 @@ private struct LiveRepoCoverArtworkView: View {
             }
         }
         .task(id: project.id) {
+            if readmeImage != nil { return }
             let media: ReadmeMedia
-            if let cached = await ReadmeMediaResolver.shared.cached(project.id) {
+            if let syncHit = ReadmeMediaResolver.cachedSync(project.id) {
+                media = syncHit
+            } else if let cached = await ReadmeMediaResolver.shared.cached(project.id) {
                 media = cached
             } else {
-                media = await ReadmeMediaResolver.shared.media(for: project)
+                media = await ReadmeMediaResolver.shared.media(for: project, fullScan: false)
             }
             guard !Task.isCancelled, let coverURL = media.cover else { return }
+            if let syncImg = RemoteImageLoader.cachedMemoryImageSync(for: coverURL, maxPixelDimension: 520) {
+                readmeImage = syncImg
+                return
+            }
             let loaded = await RemoteImageLoader.shared.loadImage(from: coverURL, maxPixelDimension: 520)
             if !Task.isCancelled, let loaded {
                 readmeImage = loaded
@@ -534,9 +559,9 @@ private struct LiveRepoCoverArtworkView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: width - 20, maxHeight: height * 0.46)
+                    .frame(maxHeight: 86)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+                    .padding(.horizontal, 10)
 
                 Text(project.name)
                     .font(.system(size: 14.5, weight: .heavy, design: .rounded))
@@ -576,7 +601,7 @@ private struct LiveRepoCoverArtworkView: View {
                 }
                 .frame(width: 50, height: 50)
                 .clipShape(Circle())
-                .shadow(color: .black.opacity(0.08), radius: 4, x: 0, y: 2)
+                .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 1.5))
 
                 Text(project.name)
                     .font(.system(size: 15.5, weight: .heavy, design: .rounded))

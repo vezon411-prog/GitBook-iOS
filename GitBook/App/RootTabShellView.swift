@@ -3,9 +3,9 @@ import SwiftUI
 /// Root 5-Item Xiaohongshu Shell (`首页` · `热榜` · Coral-Red `[+]` · `收藏` · `我的`)
 /// Uses single active NavigationStack + preserved per-tab state to guarantee zero duplicate accessibility trees & 120Hz memory efficiency.
 struct RootTabShellView: View {
-    @ObservedObject var catalog: CatalogCoordinator
-    @ObservedObject var engagement: UserEngagementStore
-    @ObservedObject var translator: TranslationCenter
+    let catalog: CatalogCoordinator
+    let engagement: UserEngagementStore
+    let translator: TranslationCenter
 
     @State private var activeTab: AppRootTab = .home
     @State private var homeTopTab: HomeTopFeedTab = .discover

@@ -167,25 +167,30 @@ enum GBFormatters {
     }
 }
 
-// MARK: - Subtle Native Haptics
+// MARK: - Subtle Native Haptics (Reused Main-Actor Singletons — Zero Per-Tap Allocation)
 
+@MainActor
 enum GBHaptics {
+    private static let selectionGen = UISelectionFeedbackGenerator()
+    private static let lightImpactGen = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumImpactGen = UIImpactFeedbackGenerator(style: .medium)
+    private static let notificationGen = UINotificationFeedbackGenerator()
+
     static func selection() {
-        let gen = UISelectionFeedbackGenerator()
-        gen.prepare()
-        gen.selectionChanged()
+        selectionGen.selectionChanged()
     }
 
     static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-        let gen = UIImpactFeedbackGenerator(style: style)
-        gen.prepare()
-        gen.impactOccurred()
+        switch style {
+        case .medium, .heavy, .rigid:
+            mediumImpactGen.impactOccurred()
+        default:
+            lightImpactGen.impactOccurred()
+        }
     }
 
     static func success() {
-        let gen = UINotificationFeedbackGenerator()
-        gen.prepare()
-        gen.notificationOccurred(.success)
+        notificationGen.notificationOccurred(.success)
     }
 }
 

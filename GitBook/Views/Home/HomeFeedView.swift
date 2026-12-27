@@ -4,7 +4,7 @@ import SwiftUI
 struct HomeFeedView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
-    @ObservedObject var translator: TranslationCenter
+    let translator: TranslationCenter
     @Binding var selectedTopTab: HomeTopFeedTab
     @Binding var selectedChannel: DiscoveryChannel
     var reselectTrigger: Int = 0
@@ -43,6 +43,21 @@ struct HomeFeedView: View {
             ScrollViewReader { scrollProxy in
                 ScrollView {
                     Color.clear.frame(height: 0).id("home_feed_top_anchor")
+
+                    if state.isRefreshing {
+                        HStack(spacing: 7) {
+                            ProgressView().scaleEffect(0.75)
+                            Text("正在为你换一批新鲜开源项目...")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(GBTheme.secondaryText)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(GBTheme.cardSurface))
+                        .overlay(Capsule().stroke(GBTheme.hairline, lineWidth: 0.7))
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("home_refreshing_indicator")
+                    }
 
                     if let lang = catalog.selectedLanguageFilter, lang != "全部" {
                         activeLanguageFilterChip(lang)
@@ -100,11 +115,13 @@ struct HomeFeedView: View {
                 .background(GBTheme.canvasBackground)
                 .refreshable {
                     GBHaptics.impact(.light)
-                    await catalog.refreshHome(
-                        topTab: selectedTopTab,
-                        channel: selectedChannel,
-                        engagement: engagement
-                    )
+                    await Task { @MainActor in
+                        await catalog.refreshHome(
+                            topTab: selectedTopTab,
+                            channel: selectedChannel,
+                            engagement: engagement
+                        )
+                    }.value
                 }
                 .onChange(of: reselectTrigger) { _ in
                     withAnimation(.easeOut(duration: 0.25)) {

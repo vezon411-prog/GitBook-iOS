@@ -215,4 +215,51 @@ final class GitBookCoreTests: XCTestCase {
         let restored = MarkdownTranslationSplitter.unmaskInlineCode("立即运行 [[C0]] 和 [[ C1 ]]。", spans: spans)
         XCTAssertEqual(restored, "立即运行 `git clone` 和 `swift build`。")
     }
+
+    // MARK: - 7. v1.3.0 Translation Glossary Polish, Bilingual README Detection & Mutually Exclusive Star Bands
+
+    func testTranslationGlossaryPolishAndBilingualReadmeHeuristics() {
+        let raw = "基于克劳德的开源法学硕士 AI 代理存储库，提供命令行界面和拉取请求自动化。"
+        let polished = GBTranslationPolish.polish(raw)
+        XCTAssertEqual(polished, "基于Claude的开源大语言模型 (LLM) AI 智能体仓库，提供命令行工具 (CLI)和PR自动化。")
+        XCTAssertFalse(polished.contains("法学硕士"))
+        XCTAssertFalse(polished.contains("存储库"))
+        XCTAssertFalse(polished.contains("克劳德"))
+
+        // Multi-language header README (contains tiny Chinese switcher link at top, body is English) must still detect as mostly Latin!
+        let bilingualHeaderReadme = """
+        English | 简体中文 | 日本語
+
+        An open-source AI agent harness that turns any terminal workflow into a fast, structured coding pipeline with automatic verification and modular skills.
+        """
+        XCTAssertTrue(
+            GBTextHeuristics.isMostlyLatin(bilingualHeaderReadme),
+            "English README with a short multilingual header link must still trigger built-in Chinese auto-translation"
+        )
+    }
+
+    func testDiscoverPlanMutuallyExclusiveStarBandsAndDistinctSeeds() {
+        let s1 = FeedPlanBuilder.discoverPlan(channel: .recommended, language: nil, seed: 1)
+        let s2 = FeedPlanBuilder.discoverPlan(channel: .recommended, language: nil, seed: 2)
+        let s3 = FeedPlanBuilder.discoverPlan(channel: .recommended, language: nil, seed: 3)
+
+        XCTAssertNotEqual(s1.first, s2.first)
+        XCTAssertNotEqual(s1.first, s3.first)
+        XCTAssertNotEqual(s2.first, s3.first, "Consecutive pull-to-refresh seeds should rotate to distinct buckets")
+
+        let queries: [String] = s1.compactMap { step in
+            if case .search(let q, _, _, _) = step { return q }
+            return nil
+        }
+        XCTAssertTrue(queries.contains(where: { $0.contains("stars:150..600") }))
+        XCTAssertTrue(queries.contains(where: { $0.contains("stars:600..2000") }))
+        XCTAssertTrue(queries.contains(where: { $0.contains("stars:2000..7000") }))
+        XCTAssertTrue(queries.contains(where: { $0.contains("stars:7000..22000") }))
+
+        let trendingCount = s1.filter {
+            if case .trending = $0 { return true }
+            return false
+        }.count
+        XCTAssertGreaterThanOrEqual(trendingCount, 6, "Recommended plan must include ample zero-quota trending steps")
+    }
 }

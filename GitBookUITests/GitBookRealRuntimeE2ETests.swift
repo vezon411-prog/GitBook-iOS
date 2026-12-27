@@ -47,11 +47,23 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
 
         let firstHomeCard = firstCardButton(in: app)
         XCTAssertTrue(firstHomeCard.waitForExistence(timeout: 20), "首页应自动从 GitHub 拉取并渲染实时项目卡片")
-        // 等待内置自动翻译批量完成（卡片英文简介自动翻成简体中文）
-        sleep(3)
+        // 等待多引擎内置自动翻译批量完成（卡片英文简介自动翻成简体中文 + 术语润色）
+        sleep(4)
         let initialFirstID = firstHomeCard.identifier
         print("[SIM_EVIDENCE] Initial live home card #1: \(initialFirstID)")
         saveEvidenceScreenshot("01_home_discover_waterfall")
+
+        // 1a. 真实手势测试「从上往下拉刷新」：沿瀑布流中缝向下拖拽触发 .refreshable，验证防取消机制稳定换出一批新项目！
+        let pullStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        let pullEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+        pullStart.press(forDuration: 0.05, thenDragTo: pullEnd)
+        sleep(5)
+        let afterPullCard = firstCardButton(in: app)
+        XCTAssertTrue(afterPullCard.waitForExistence(timeout: 15), "从上往下拉刷新后应展示新一批实时卡片")
+        let afterPullFirstID = afterPullCard.identifier
+        print("[SIM_EVIDENCE] After pull-down refresh home card #1: \(afterPullFirstID)")
+        XCTAssertNotEqual(afterPullFirstID, initialFirstID, "从上往下拉刷新必须切出真正的新一批项目，不能停留在原卡片")
+        saveEvidenceScreenshot("02_home_after_refresh_batch")
 
         // 1b. 验证小红书式「往下滑自动加载新推文」：连续上滑到底，收集滚过的所有卡片 ID，确认新批次自动续刷！
         var seenCardIDs = Set<String>()
@@ -74,13 +86,12 @@ final class GitBookRealRuntimeE2ETests: XCTestCase {
         XCTAssertGreaterThanOrEqual(seenCardIDs.count, 8, "往下滑应自动无限续刷更多新项目卡片")
         saveEvidenceScreenshot("01b_home_endless_scroll_loaded")
 
-        // 2. 触发「换一批」（二次点按底栏『首页』平滑回顶并自动换一批，像小红书一样！）
+        // 2. 验证二次点按底栏『首页』平滑回顶并再次「换一批」（小红书同款交互）
         app.buttons["tab_btn_首页"].tap()
         sleep(4)
-        let refreshedFirstCard = firstCardButton(in: app)
-        XCTAssertTrue(refreshedFirstCard.waitForExistence(timeout: 15), "换一批刷新后应展示新一批实时卡片")
-        print("[SIM_EVIDENCE] After refresh home card #1: \(refreshedFirstCard.identifier)")
-        saveEvidenceScreenshot("02_home_after_refresh_batch")
+        let reselectCard = firstCardButton(in: app)
+        XCTAssertTrue(reselectCard.waitForExistence(timeout: 15), "二次点按底栏『首页』应平滑回顶并刷新新批次")
+        print("[SIM_EVIDENCE] After tab re-tap refresh home card #1: \(reselectCard.identifier)")
 
         // 3. 切到 AI 频道验证频道实时拉取，再切到「最新」验证实时最新流
         app.buttons["channel_chip_AI"].tap()

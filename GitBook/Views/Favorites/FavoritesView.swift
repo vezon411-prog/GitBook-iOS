@@ -4,7 +4,7 @@ import SwiftUI
 struct FavoritesView: View {
     @ObservedObject var catalog: CatalogCoordinator
     @ObservedObject var engagement: UserEngagementStore
-    @ObservedObject var translator: TranslationCenter
+    let translator: TranslationCenter
     @Binding var selectedBucket: CollectionBucket
     let onOpenSideMenu: () -> Void
     let onOpenSearch: (String?) -> Void

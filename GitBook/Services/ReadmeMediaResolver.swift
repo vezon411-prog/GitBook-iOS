@@ -7,6 +7,37 @@ struct ReadmeMedia: Codable, Equatable, Sendable {
     static let empty = ReadmeMedia(cover: nil, gallery: [])
 }
 
+/// Thread-safe synchronous fast mirror so scrolling back over cards renders covers on frame 0 with zero actor hop.
+final class ReadmeMediaSyncCache: @unchecked Sendable {
+    static let shared = ReadmeMediaSyncCache()
+    private let lock = NSLock()
+    private var storage: [String: ReadmeMedia] = [:]
+
+    func get(_ id: String) -> ReadmeMedia? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[id]
+    }
+
+    func set(_ media: ReadmeMedia, for id: String) {
+        lock.lock()
+        storage[id] = media
+        lock.unlock()
+    }
+
+    func merge(_ map: [String: ReadmeMedia]) {
+        lock.lock()
+        storage.merge(map) { current, _ in current }
+        lock.unlock()
+    }
+
+    func clear() {
+        lock.lock()
+        storage.removeAll()
+        lock.unlock()
+    }
+}
+
 /// Extracts real screenshots / demo GIFs from a README ("先看效果图") while skipping badges and SVGs.
 enum ReadmeMediaExtractor {
     static let markdownImageRegex = try? NSRegularExpression(
@@ -149,7 +180,7 @@ enum ReadmeMediaExtractor {
     }
 }
 
-/// Resolves README media per repository with bounded concurrency + persistent disk cache.
+/// Resolves README media per repository with bounded concurrency (max 3), fast 24KB head reads + persistent disk cache.
 actor ReadmeMediaResolver {
     static let shared = ReadmeMediaResolver()
 
@@ -159,7 +190,7 @@ actor ReadmeMediaResolver {
     private var activeCount = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var saveTask: Task<Void, Never>?
-    private let maxConcurrent = 4
+    private let maxConcurrent = 3
     private let fileURL: URL
 
     init() {
@@ -168,23 +199,30 @@ actor ReadmeMediaResolver {
         fileURL = base.appendingPathComponent("GitBookReadmeMedia_v1.json")
     }
 
+    nonisolated static func cachedSync(_ id: String) -> ReadmeMedia? {
+        ReadmeMediaSyncCache.shared.get(id)
+    }
+
     func cached(_ id: String) -> ReadmeMedia? {
         loadDiskIfNeeded()
         return memory[id]
     }
 
-    func media(for project: RepoProject) async -> ReadmeMedia {
+    func media(for project: RepoProject, fullScan: Bool = false) async -> ReadmeMedia {
         loadDiskIfNeeded()
         let id = project.id
-        if let hit = memory[id] { return hit }
+        if let hit = memory[id], (!fullScan || !hit.gallery.isEmpty) {
+            ReadmeMediaSyncCache.shared.set(hit, for: id)
+            return hit
+        }
         if let running = inFlight[id] {
             return await running.value ?? .empty
         }
         let owner = project.owner
         let repo = project.name
-        let task = Task<ReadmeMedia?, Never> {
+        let task = Task<ReadmeMedia?, Never>(priority: .utility) {
             await self.acquire()
-            let result = await Self.resolveRemote(owner: owner, repo: repo)
+            let result = await Self.resolveRemote(owner: owner, repo: repo, fullScan: fullScan)
             self.release()
             return result
         }
@@ -193,19 +231,25 @@ actor ReadmeMediaResolver {
         inFlight[id] = nil
         guard let result else { return .empty }
         memory[id] = result
+        ReadmeMediaSyncCache.shared.set(result, for: id)
         scheduleSave()
         return result
     }
 
     func clearAll() {
         memory.removeAll()
+        ReadmeMediaSyncCache.shared.clear()
         try? FileManager.default.removeItem(at: fileURL)
     }
 
-    private static func resolveRemote(owner: String, repo: String) async -> ReadmeMedia? {
-        guard let doc = try? await GitHubAPIService.shared.fetchReadme(owner: owner, repo: repo, allowAPIFallback: false) else {
-            return nil
+    private static func resolveRemote(owner: String, repo: String, fullScan: Bool) async -> ReadmeMedia? {
+        let doc: ReadmeDocument?
+        if fullScan {
+            doc = try? await GitHubAPIService.shared.fetchReadme(owner: owner, repo: repo, allowAPIFallback: false)
+        } else {
+            doc = await GitHubAPIService.shared.fetchReadmeHeadForMedia(owner: owner, repo: repo)
         }
+        guard let doc else { return nil }
         let urls = ReadmeMediaExtractor.extractImageURLs(from: doc.markdown, baseURL: doc.baseURL, owner: owner, repo: repo)
         return ReadmeMedia(cover: ReadmeMediaExtractor.pickCover(from: urls), gallery: urls)
     }
@@ -234,11 +278,12 @@ actor ReadmeMediaResolver {
         guard let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode([String: ReadmeMedia].self, from: data) else { return }
         memory.merge(decoded) { current, _ in current }
+        ReadmeMediaSyncCache.shared.merge(decoded)
     }
 
     private func scheduleSave() {
         saveTask?.cancel()
-        saveTask = Task {
+        saveTask = Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled else { return }
             self.flush()
